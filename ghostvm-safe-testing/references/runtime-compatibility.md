@@ -31,6 +31,8 @@ test ! -e "$disposable" &&
 
 Snapshot revert also clears the suspended flag, but a snapshot directory copied directly into a bundle may still carry it. Normal start provisions the clone's helper. Do not start the copied hardware identity concurrently with its source; use the release's identity-regenerating clone operation for a separately provisioned long-lived VM.
 
+Keep the disposable bundle in the VM library listed by `vmctl list`; only the input and artifact shares belong in a scratch directory. Some releases can start an out-of-library bundle and report it running via `vmctl status`, yet `vmctl socket` returns `VM not found` and the safe runner cannot discover the helper. Stop that clone and prepare a uniquely named clone in the library before retrying. Do not guess a socket from the basename: it does not identify the bundle.
+
 ## Prepared Snapshot Maintenance
 
 Use this path only when the user explicitly requests replacement of an existing prepared snapshot. Ordinary evaluations still create uniquely named clones without changing the source snapshot.
