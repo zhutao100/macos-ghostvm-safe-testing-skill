@@ -67,7 +67,7 @@ Everything else exists to support that skill (scripts, assets, references).
    - pin v2/v3 selection with a private wrapper directory on `PATH`, not a global CLI replacement
    - keep long jobs detached with atomic artifact completion; an exec timeout does not override v3's transport idle limit
    - use the shared `ghostvm_remote_exec.py --wait-ready` probe for startup gates; do not duplicate short shell retry loops or retry mutating guest commands
-   - validate the interpreter actually selected by the job, including native stdlib imports; `--version` and an inventory capability label do not establish functional Python
+   - require completed guest results for Python, Local Network and Xcode prerequisites; a transport timeout is not an interpreter or permission verdict. Test the responsible app with real data, not loopback.
    - for OS upgrades, follow `references/guest-os-upgrades.md`; do not use host IPSW restore or the reverting safe-test loop, and require target guest `sw_vers` plus healthy usable memory before publication
    - preparation reverts its base snapshot; after upgrading, create a new base rather than preparing from the old `clean-state`
    - guest exec is possible with a locked console; require an unlocked session and completed human-only Setup Assistant before UI validation or unattended snapshot publication

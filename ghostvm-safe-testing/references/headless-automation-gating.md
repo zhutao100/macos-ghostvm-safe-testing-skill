@@ -144,6 +144,14 @@ If your workflow touches addresses outside the seeded CIDRs, you still need one 
 
 Do **not** try to solve Local Network privacy by editing `TCC.db`; it is the wrong lever for that subsystem.
 
+### Prime the responsible Python app
+
+macOS records the decision per user and responsible application (Apple TN3179, *Understanding local network privacy*). A command launched by GhostTools can prompt for **GhostTools** even if its executable is Python. A framework `Python.app` started through Launch Services can instead prompt for **Python**. Rehearse the job's actual launch path. A working `127.0.0.1` HTTP fixture and a socket that merely connects without exchanging data are not evidence of app consent.
+
+1. Cold-boot an owned clone of the prepared snapshot. For a framework app run `scripts/ghostvm_guest_ready.sh --vm <Clone> --python <guest-interpreter> --require-python-local-network`. This launches the selected bundle as the GUI user and checks receipt of its own random datagram (IPv4 multicast, TTL zero, no external peer). It checks a capability, not a private preferences format. A failure can also mean an unavailable multicast interface or locked session.
+2. Inspect the actual guest alert. For an intended Python approval, confirm the interpreter, app name and Local Network wording. Do not answer another app's alert, grant all multicast ranges, use root or copy another account's decision. Rerun the check; require both zero exit and the echo acknowledgement. The check is opt-in and does not certify jobs launched under a different principal.
+3. Use a clean candidate without test projects, restore session shares/guards, and create a stopped-state snapshot. Cold-boot the candidate and repeat the same probe and `--require-ghosttools-prompts-clear`. Keep the old snapshot outside discovery during [authorized publication](runtime-compatibility.md#prepared-snapshot-maintenance). A warm success or an Allow entry on disk can fail after reboot, particularly with ad-hoc builds. In that case leave the original intact and record the failed interpreter in inventory; use a cold-verified alternative if the job's OS constraint permits.
+
 ---
 
 ## 4) Classic TCC services for automation

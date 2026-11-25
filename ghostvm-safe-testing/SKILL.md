@@ -4,7 +4,7 @@ description: Use GhostVM/vmctl to run macOS tests in a disposable VM with snapsh
 license: MIT
 metadata:
   author: ghostvm-safe-testing-skill
-  version: "0.6.1"
+  version: "0.7.1"
   compatibility: macOS 15, 26, and 27 on Apple Silicon with GhostVM installed, a prepared .GhostVM bundle, GhostTools running in the guest, and Python 3 on the host.
 ---
 
@@ -28,7 +28,7 @@ Use an owned disposable clone for evaluations; preserve a human user's original 
 
 ## First checks
 
-1. Check `config/local-vms.json` if present before asking for VM names, bundle paths, snapshots, or disposable guest users.
+1. Check `config/local-vms.json` before asking for VM names, snapshots or guest users. Match the OS, snapshot, interpreter **and launcher**. Under `prepared_snapshot_validation`, `python_app_local_network` covers Launch Services; `ghosttools_shell_python_local_network` covers a direct GhostTools shell. Do not start an unattended job on a known `failed_cold` launcher or substitute the other launcher's grant.
 2. Run the doctor before assuming the VM is usable:
 
 ```bash
@@ -91,7 +91,11 @@ scripts/ghostvm_guest_ready.sh \
   --require-xcode-ui-testing
 ```
 
-For Python workflows, add `--require-python 3.13` (or the project's minimum). This checks the selected interpreter's version, native stdlib imports, and XML/SQLite operations, not just `--version`. Use `--python /opt/homebrew/bin/python3.14` to select a versioned guest executable. A working versioned interpreter does not establish that generic `python3` selects it; verify the actual login-shell command used by the job. Read [Guest Python](references/macos-dev-testing-ready.md#guest-python) for snapshot provisioning.
+For Python workflows, add `--require-python 3.13` (or the project's minimum). The check launches the selected interpreter once and polls for its exit status and functional XML/SQLite result. A lost guest-exec reply is not evidence of a broken interpreter; require a zero exit from the combined readiness command. Use `--python /opt/homebrew/bin/python3.14` to select a versioned executable. Verify the actual login-shell command the job uses. See [Guest Python](references/macos-dev-testing-ready.md#guest-python).
+
+`--require-python-local-network` uses Launch Services (`open -a`) to start the selected framework `Python.app` and verify a guest-local multicast echo. A Python command run by a GhostTools shell can prompt for **GhostTools** instead. Before calling that job unattended-ready, cold-test its actual launcher with a data exchange, not just a loopback server or UDP `connect`. The readiness check never answers a prompt. See [Local Network priming](references/headless-automation-gating.md#prime-the-responsible-python-app). Recheck the unlocked console immediately before UI tests after a long build.
+
+Require a zero exit from the combined readiness command. Xcode selection, version and developer-mode checks poll for completed guest results too. An unconfirmed transport response is not grounds to change permissions or republish a snapshot.
 
 Read deeper prep details only when needed:
 
@@ -137,7 +141,7 @@ The runner:
 <host-output>/ghostvm-runs/<Name>/<run-id>/
 ```
 
-Snapshots include `config.json`, so the runner always reverts before saving guard state and editing shared folders.
+Snapshots include `config.json`, so the runner always reverts before saving guard state and editing shared folders. On a kept-running VM, stage each revised input under a new filename and check its SHA-256 inside the guest; do not rename a replacement over a mounted filename the guest already opened.
 
 ## Continue a kept-running VM
 

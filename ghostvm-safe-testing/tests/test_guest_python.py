@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -50,19 +51,28 @@ class TestGuestPython(unittest.TestCase):
 
     def test_python_check_uses_argument_array(self) -> None:
         text = SCRIPT.read_text()
-        self.assertIn('\'exec "$@"\' _ "$GUEST_PYTHON" -c "$python_check" "$REQUIRE_PYTHON"', text)
+        self.assertIn(
+            'guest_capture 120 "$GUEST_PYTHON" -c "$python_check" "$REQUIRE_PYTHON"', text
+        )
+
+    def capture_function(self) -> str:
+        text = SCRIPT.read_text()
+        start = text.index("guest_capture()")
+        return text[start : text.index("\n}\n", start) + 3]
+
+    def stdlib_result_check(self) -> str:
+        text = SCRIPT.read_text()
+        start = text.index("    python_status=0")
+        return text[start : text.index("\nfi\n\n# Xcode CLT", start)]
 
     def test_python_requires_success_and_functional_acknowledgement(self) -> None:
-        text = SCRIPT.read_text()
-        start = text.index("    if python_report=")
-        end = text.index("\nfi\n\n# Xcode CLT", start)
         harness = (
             "set -euo pipefail\n"
             "EXEC_SH=fake_exec\nsock_path=unused\nGUEST_PYTHON=unused\n"
             "python_check=unused\nREQUIRE_PYTHON=3.13\nmissing=0\n"
-            'fake_exec() { printf "%s" "$FAKE_REPORT"; return "$FAKE_STATUS"; }\n'
-            "check_ok() { :; }\ncheck_warn() { missing=1; }\nsay() { :; }\n"
-            + text[start:end]
+            'guest_capture() { printf "%s" "$FAKE_REPORT"; return "$FAKE_STATUS"; }\n'
+            'check_ok() { :; }\ncheck_warn() { echo "$*" >&2; missing=1; }\nsay() { :; }\n'
+            + self.stdlib_result_check()
             + '\nexit "$missing"\n'
         )
         acknowledgement = "Native stdlib imports and XML/SQLite operations OK"
@@ -70,6 +80,7 @@ class TestGuestPython(unittest.TestCase):
             (acknowledgement, 0, 0),
             ("", 0, 1),
             (acknowledgement, 1, 1),
+            ("No completed guest result", 75, 1),
         ):
             with self.subTest(report=report, status=status):
                 proc = subprocess.run(
@@ -80,6 +91,41 @@ class TestGuestPython(unittest.TestCase):
                     timeout=5,
                 )
                 self.assertEqual(proc.returncode, expected, proc.stderr)
+                if status == 75:
+                    self.assertIn("interpreter status is unknown", proc.stderr)
+                    self.assertNotIn("broken stdlib", proc.stderr)
+
+    def test_stdlib_result_survives_lost_launch_and_poll_replies(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = Path(tmp) / "calls"
+            harness = r"""
+set -eu
+EXEC_SH=fake; sock_path=sock; GUEST_PYTHON='selected python'; python_check=imports; REQUIRE_PYTHON=3.14
+uuidgen() { echo guest-job; }; sleep() { :; }
+fake() {
+    case "$7" in
+        -lc)
+            [[ "${11}" == 'selected python' && "${12}" == -c && "${13}" == imports && "${14}" == 3.14 ]] || exit 2
+            echo launch >>"$CALLS"; echo 'Invalid response from guest (status 408)' >&2; return 1 ;;
+        -c)
+            if ! grep -q poll "$CALLS"; then echo poll >>"$CALLS"; return 1; fi
+            echo completed >>"$CALLS"; printf 'Native stdlib imports and XML/SQLite operations OK\nGUEST_EXIT=0\n' ;;
+        -rf) : ;;
+        *) return 2 ;;
+    esac
+}
+check_ok() { echo "$*"; }; check_warn() { exit 1; }; say() { :; }
+""" + self.capture_function() + self.stdlib_result_check()
+            proc = subprocess.run(
+                ["bash", "-c", harness],
+                capture_output=True,
+                text=True,
+                env={**os.environ, "CALLS": str(calls)},
+                timeout=5,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("operations OK", proc.stdout)
+            self.assertEqual(calls.read_text().splitlines(), ["launch", "poll", "completed"])
 
     def test_rejects_invalid_minimum_before_contacting_vm(self) -> None:
         proc = subprocess.run(
@@ -90,3 +136,64 @@ class TestGuestPython(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 1)
         self.assertIn("major.minor", proc.stderr)
+
+    def test_local_network_requires_opt_in_guest_success_and_echo(self) -> None:
+        text = SCRIPT.read_text()
+        start = text.index("if [[ $REQUIRE_PYTHON_LOCAL_NETWORK")
+        end = text.index("\n# Rosetta", start)
+        harness = """
+set -eu
+EXEC_SH=fake_exec; sock_path=unused; GUEST_PYTHON=selected; missing=0
+guest_capture() { echo "$REPLY"; return "$STATUS"; }
+check_ok() { echo ran-echo; }; check_warn() { missing=1; }; say() { :; }
+""" + text[start:end] + '\nexit "$missing"'
+        ack = "Python.app Local Network echo OK (own nonce, multicast TTL 0)"
+        for enabled, status, reply, success in (
+            (0, 0, "", True),
+            (1, 0, "", False),
+            (1, 1, ack, False),
+            (1, 0, ack, True),
+        ):
+            with self.subTest(enabled=enabled, status=status, reply=reply):
+                result = subprocess.run(
+                    ["bash", "-c", harness, str(SCRIPT)],
+                    env={
+                        **os.environ,
+                        "REQUIRE_PYTHON_LOCAL_NETWORK": str(enabled),
+                        "STATUS": str(status),
+                        "REPLY": reply,
+                    },
+                    text=True,
+                    capture_output=True,
+                    timeout=5,
+                )
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                self.assertEqual("ran-echo" in result.stdout, bool(enabled and success))
+
+    def test_local_network_lost_ack_polls_without_relaunch(self) -> None:
+        function = self.capture_function()
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "calls"
+            harness = r"""
+set -eu
+EXEC_SH=fake; sock_path=test; GUEST_PYTHON=selected
+uuidgen() { echo fixture; }
+fake() {
+    case "$7" in
+        -lc) echo launch >>"$CALLS"; return 1 ;;
+        -c) echo poll >>"$CALLS"; printf 'echo received\nGUEST_EXIT=0\n' ;;
+        -rf) : ;;
+        *) return 1 ;;
+    esac
+}
+""" + function + "\nguest_capture 30 selected -c fixture"
+            result = subprocess.run(
+                ["bash", "-c", harness, str(SCRIPT)],
+                capture_output=True,
+                text=True,
+                env={**os.environ, "CALLS": str(log)},
+                timeout=5,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), "echo received")
+            self.assertEqual(log.read_text().splitlines(), ["launch", "poll"])

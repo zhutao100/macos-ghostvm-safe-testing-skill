@@ -4,13 +4,15 @@ set -euo pipefail
 usage() {
     cat <<'USAGE'
 Usage:
-  ghostvm_guest_ready.sh --vm <Name> [--bundle /path/to/<Name>.GhostVM] [--root ~/VMs] [--require-rosetta] [--require-ghosttools-prompts-clear] [--require-xcode-ui-testing] [--require-python <major.minor>] [--python <guest-executable>]
+  ghostvm_guest_ready.sh --vm <Name> [--bundle /path/to/<Name>.GhostVM] [--root ~/VMs] [--require-rosetta] [--require-ghosttools-prompts-clear] [--require-xcode-ui-testing] [--require-python <major.minor>] [--python <guest-executable>] [--require-python-local-network]
 
 Checks (inside the guest, via Host API):
   - Host helper /health followed by successful guest commands
   - Xcode Command Line Tools present (xcode-select -p)
   - (optional) selected Python version and functional native stdlib imports
     when --require-python is set; --python defaults to python3 in the guest login PATH
+  - (opt-in) selected framework Python.app's guest-local multicast echo via Launch Services;
+    can surface its Local Network prompt; never answers it or tests GhostTools' own grant
   - (optional) Rosetta present (pkgutil receipt) when --require-rosetta is set
   - (optional) GhostTools guest setup window prerequisites when
     --require-ghosttools-prompts-clear is set, including an unlocked console session
@@ -44,6 +46,7 @@ REQUIRE_ROSETTA=0
 REQUIRE_GHOSTTOOLS_PROMPTS_CLEAR=0
 REQUIRE_XCODE_UI_TESTING=0
 REQUIRE_PYTHON=""
+REQUIRE_PYTHON_LOCAL_NETWORK=0
 GUEST_PYTHON="python3"
 
 while [[ $# -gt 0 ]]; do
@@ -75,6 +78,10 @@ while [[ $# -gt 0 ]]; do
         --require-python)
             REQUIRE_PYTHON="$2"
             shift 2
+            ;;
+        --require-python-local-network)
+            REQUIRE_PYTHON_LOCAL_NETWORK=1
+            shift
             ;;
         --python)
             GUEST_PYTHON="$2"
@@ -161,6 +168,36 @@ check_warn() {
     missing=1
 }
 
+# A guest job can finish after GhostTools loses its launch acknowledgement.
+# Launch once and poll only its committed exit status and output.
+# shellcheck disable=SC2016 # Expand positional arguments in the guest, not on the host.
+guest_capture() {
+    local limit="$1" job reply ack deadline rc
+    shift
+    job="/tmp/ghostvm-readiness-$(uuidgen)"
+    ack="$("$EXEC_SH" --socket "$sock_path" --timeout 5 --argv /bin/zsh -lc '
+        umask 077; job=$1; shift
+        mkdir "$job" || exit 1
+        ("$@" >"$job/log" 2>&1; echo $? >"$job/tmp"; mv "$job/tmp" "$job/done") </dev/null >/dev/null 2>&1 &!
+    ' _ "$job" "$@" 2>&1)" || :
+    deadline=$((SECONDS + limit))
+    while ((SECONDS < deadline)); do
+        if reply="$("$EXEC_SH" --socket "$sock_path" --timeout 4 --argv /bin/sh -c '
+            [ -f "$1/done" ] || exit 75
+            cat "$1/log"; printf "\nGUEST_EXIT=%s\n" "$(cat "$1/done")"
+        ' _ "$job" 2>/dev/null)" && [[ "$reply" == *$'\nGUEST_EXIT='* ]]; then
+            rc="${reply##*$'\nGUEST_EXIT='}"
+            printf '%s\n' "${reply%$'\nGUEST_EXIT='*}"
+            "$EXEC_SH" --socket "$sock_path" --timeout 4 --argv /bin/rm -rf "$job" >/dev/null 2>&1 || :
+            [[ "$rc" == 0 ]]
+            return
+        fi
+        sleep 0.5
+    done
+    printf 'No completed guest result at %s. %s\n' "$job" "$ack" >&2
+    return 75
+}
+
 if [[ -n "$REQUIRE_PYTHON" ]]; then
     python_check="$(
         cat <<'PY'
@@ -175,10 +212,13 @@ assert sqlite3.connect(":memory:").execute("select 1").fetchone() == (1,)
 print("Native stdlib imports and XML/SQLite operations OK")
 PY
     )"
-    if python_report="$("$EXEC_SH" --socket "$sock_path" --timeout 120 --argv \
-        /bin/zsh -lc 'exec "$@"' _ "$GUEST_PYTHON" -c "$python_check" "$REQUIRE_PYTHON" 2>&1)" &&
-        [[ "$python_report" == *"Native stdlib imports and XML/SQLite operations OK"* ]]; then
+    python_status=0
+    python_report="$(guest_capture 120 "$GUEST_PYTHON" -c "$python_check" "$REQUIRE_PYTHON" 2>&1)" || python_status=$?
+    if [[ "$python_status" == 0 && "$python_report" == *"Native stdlib imports and XML/SQLite operations OK"* ]]; then
         check_ok "$python_report"
+    elif [[ "$python_status" == 75 ]]; then
+        check_warn "Guest transport did not confirm the Python check; interpreter status is unknown"
+        printf '%s\n' "$python_report" >&2
     else
         check_warn "Guest Python is too old, unavailable, or has broken stdlib dependencies"
         printf '%s\n' "$python_report" >&2
@@ -188,14 +228,25 @@ PY
 fi
 
 # Xcode CLT presence.
-if clt_report="$("$EXEC_SH" --socket "$sock_path" --timeout 120 --argv /usr/bin/xcode-select -p 2>&1)" &&
+if clt_report="$(guest_capture 120 /usr/bin/xcode-select -p 2>&1)" &&
     [[ "$clt_report" == /* ]]; then
     check_ok "Xcode Command Line Tools detected (xcode-select -p)"
 else
     check_warn "Xcode Command Line Tools could not be verified (missing tools or failed guest request)"
     [[ -z "$clt_report" ]] || printf '%s\n' "$clt_report" >&2
-    say "  Fix (interactive): /usr/bin/xcode-select --install"
-    say "  Fix (managed): install 'Command Line Tools for Xcode' via System Settings → Software Update (or softwareupdate label install)"
+    say "  If tools are missing, use /usr/bin/xcode-select --install or install Command Line Tools via Software Update."
+fi
+
+if [[ $REQUIRE_PYTHON_LOCAL_NETWORK -eq 1 ]]; then
+    lan_check="$(cat "$(dirname "$0")/guest_python_local_network.py")"
+    if lan_report="$(guest_capture 30 "$GUEST_PYTHON" -c "$lan_check" 2>&1)" &&
+        [[ "$lan_report" == *"Python.app Local Network echo OK"* ]]; then
+        check_ok "$lan_report"
+    else
+        check_warn "The selected framework Python.app did not confirm Local Network readiness"
+        printf '%s\n' "$lan_report" >&2
+        say "  Inspect the named app in the guest, not the host. Rehearse again after any intended approval, then cold-verify the prepared snapshot."
+    fi
 fi
 
 # Rosetta (optional).
@@ -323,12 +374,13 @@ for consent_process in CoreServicesUIAgent UserNotificationCenter "Setup Assista
   fi
 done
 
+if [[ $missing -eq 0 ]]; then echo "Guest console checks complete"; fi
 exit "$missing"
 GUESTSH
     )"
 
-    # The CLI omits the guest deadline; send it explicitly for this compound scan.
-    if ghosttools_prompt_report="$("$EXEC_SH" --socket "$sock_path" --timeout 120 --argv /bin/zsh -lc "$ghosttools_prompt_check" 2>&1)"; then
+    if ghosttools_prompt_report="$(guest_capture 120 /bin/zsh -lc "$ghosttools_prompt_check" 2>&1)" &&
+        [[ "$ghosttools_prompt_report" == *"Guest console checks complete"* ]]; then
         while IFS= read -r line; do
             [[ -n "$line" ]] && say "$line"
         done <<<"$ghosttools_prompt_report"
@@ -345,16 +397,16 @@ GUESTSH
 fi
 
 if [[ $REQUIRE_XCODE_UI_TESTING -eq 1 ]]; then
-    if xcode_report="$("$EXEC_SH" --socket "$sock_path" --timeout 120 --argv /usr/bin/xcodebuild -version 2>&1)" &&
+    if xcode_report="$(guest_capture 120 /usr/bin/xcodebuild -version 2>&1)" &&
         [[ "$xcode_report" == *"Xcode "* && "$xcode_report" == *"Build version "* ]]; then
         check_ok "xcodebuild is usable"
     else
         check_warn "xcodebuild could not be verified (missing tools or failed guest request)"
         [[ -z "$xcode_report" ]] || printf '%s\n' "$xcode_report" >&2
-        say "  Fix: install/select Xcode, then run scripts/ghostvm_prepare_headless_automation.sh --xcode-ui-testing"
+        say "  If Xcode is missing, install/select it, then run scripts/ghostvm_prepare_headless_automation.sh --xcode-ui-testing."
     fi
 
-    if automation_status="$("$EXEC_SH" --socket "$sock_path" --timeout 120 --argv /usr/bin/automationmodetool 2>&1)" &&
+    if automation_status="$(guest_capture 30 /usr/bin/automationmodetool 2>&1)" &&
         [[ "$automation_status" == *"DOES NOT REQUIRE"* ]]; then
         check_ok "Automation Mode does not require user authentication"
     else
@@ -368,15 +420,19 @@ if [[ $REQUIRE_XCODE_UI_TESTING -eq 1 ]]; then
         say "    sudo /Users/Shared/ghostvm-safe-testing/ghostvm_guest_bootstrap_xcode_ui_testing.sh"
     fi
 
-    if devtools_status="$("$EXEC_SH" --socket "$sock_path" --timeout 120 --argv /usr/sbin/DevToolsSecurity -status 2>&1)" &&
-        [[ "$devtools_status" == *"enabled"* || "$devtools_status" == *"Enabled"* ]]; then
+    devtools_rc=0
+    devtools_status="$(guest_capture 30 /usr/sbin/DevToolsSecurity -status 2>&1)" || devtools_rc=$?
+    if [[ "$devtools_rc" == 0 && "$devtools_status" == *"currently enabled."* ]]; then
         check_ok "DevToolsSecurity is enabled"
+    elif [[ "$devtools_rc" == 75 ]]; then
+        check_warn "Guest transport did not confirm the DevToolsSecurity check; developer mode is unknown"
+        printf '%s\n' "$devtools_status" >&2
     else
         check_warn "DevToolsSecurity could not be verified as enabled"
         if [[ -n "$devtools_status" ]]; then
             say "  DevToolsSecurity output: $devtools_status"
         fi
-        say "  Fix: sudo /usr/sbin/DevToolsSecurity -enable"
+        say "  If disabled, enable developer mode inside the disposable guest with sudo /usr/sbin/DevToolsSecurity -enable."
     fi
 fi
 

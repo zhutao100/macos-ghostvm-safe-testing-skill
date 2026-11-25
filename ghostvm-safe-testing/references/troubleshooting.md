@@ -64,6 +64,12 @@ input share from inside the guest. If this fails:
    second clean snapshot cycle is still the safest recovery if diagnostics show
    a real writable share.
 
+### A previously readable input now reports `No such file or directory`
+
+On a kept-running guest, a host rename over an existing VirtioFS input can leave the old directory entry cached. On macOS 26.7.2, `stat -f 'inode=%i links=%l size=%z'` on the old guest path reported zero links and its old size; opening it failed. Stage the completed payload under a **new** revision- or hash-named leaf, verify `shasum -a 256` from both host and guest, then copy that exact leaf into the guest workspace. This does not require changing share permissions, reverting the VM, or repeating approvals.
+
+Use a fresh writable output directory per run as well. Moving a previous output on the host and then reusing its guest pathname can write through to the moved file. If this has happened, re-export the guest-local result named in the run log and compare its guest SHA-256 before attributing it to a build.
+
 ### Temporary shared folders remain in VM settings
 
 GhostVM persists shared folders in the VM bundle's `config.json`. If a run or manual setup added temp/ephemeral host paths, remove those entries from GhostVM settings or restore the previous `sharedFolders` configuration before reusing the VM.
@@ -258,6 +264,8 @@ Fix checklist:
 5. Reboot the VM and confirm the GhostTools menu bar icon appears.
 
 ## `exec` fails (but `health` / `apps` / clipboard work)
+
+A host `500` wrapping a guest `408` from a console/alert scan is not a denied permission. `ghostvm_guest_ready.sh --require-ghosttools-prompts-clear` launches the check once and polls its guest result. Require both a successful exit and `Guest console checks complete`; a timeout or empty report does not certify the console or justify changing any approval.
 
 See `references/remote-exec.md`.
 

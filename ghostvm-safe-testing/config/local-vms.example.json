@@ -26,6 +26,16 @@
     {
       "name": "macos-26",
       "bundle_path": "~/VMs/macos-26.GhostVM",
+      "prepared_snapshot_validation": {
+        "python_app_local_network": {
+          "status": "not_tested",
+          "interpreter": null
+        },
+        "ghosttools_shell_python_local_network": {
+          "status": "not_tested",
+          "interpreter": null
+        }
+      },
       "guest": {
         "username": "admin",
         "password": "<guest-password>",

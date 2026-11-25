@@ -1,19 +1,19 @@
 {
   "schema_version": 1,
-  "validated_on": "2026-10-26",
-  "skill_version": "0.6.1",
+  "validated_on": "2026-11-25",
+  "skill_version": "0.7.1",
   "host": {
     "macos": "26.7.1",
     "build": "25G241",
     "architecture": "arm64",
-    "python": "3.14.8",
+    "python": "3.14.10",
     "chip": "Apple M4 Max",
     "logical_cpus": 16,
     "memory_bytes": 137438953472
   },
   "host_checks": {
     "command": "python3 tools/check.py",
-    "unit_tests_passed": 89,
+    "unit_tests_passed": 92,
     "unit_tests_failed": 0,
     "shell_syntax": "Every shell helper checked individually",
     "python_syntax": "All Python helpers and the check tool",
@@ -33,6 +33,22 @@
       "ghostvm_guest_ready.sh",
       "ghostvm_guest_privacy_seed.py",
       "verify_against_ghostvm_repo.py"
+    ]
+  },
+  "framework_python_local_network": {
+    "validated_on_utc": "2026-11-25",
+    "console_result_capture": "On a clone of the published macOS 26.7.2 snapshot the direct console scan returned guest 408. The same scan detached returned zero with the console unlocked and no blockers. The updated combined Python, prompt and Xcode checks all acknowledged success without changing consent.",
+    "method": "Launch the selected Python.app via Launch Services as the logged-in user; require receipt of its own multicast nonce with TTL zero. Never infer approval from loopback HTTP, UDP connect, a healthy helper, or another app's prompt.",
+    "macos_26_7_2": {
+      "build": "25G332",
+      "python": "3.14.9 (Python.org universal2)",
+      "before": "Loopback HTTP and UDP connect worked. Sending the echo failed before approval. GhostTools exec and Launch Services produced differently attributed alerts.",
+      "after": "Only the Python Local Network alert was approved. The echo and absence of a blocking alert were verified on a cold candidate and a fresh clone of the published snapshot; a Settings-window XCTest passed on the latter."
+    },
+    "other_prepared_images": [
+      {"macos": "15.6.1 (24G90)", "python": "3.14.4 (Homebrew, ad-hoc)", "result": "Warm echo passed after Allow, but a cold clone failed; original snapshot unchanged."},
+      {"macos": "27.2 (26B123)", "python": "3.14.8 (Homebrew, ad-hoc)", "result": "Python approval was recorded, but both warm and cold echoes failed; original snapshot unchanged."},
+      {"macos": "27.2 (26B123), ASIF", "python": "3.14.8 (Homebrew, ad-hoc)", "result": "Echo failed and no matching Python alert was available. No unrelated alert was answered; original snapshot unchanged."}
     ]
   },
   "native_protocol": {

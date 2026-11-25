@@ -17,6 +17,42 @@ GUEST_READY_SH = SCRIPTS_DIR / "ghostvm_guest_ready.sh"
 
 
 class TestShellScriptSmoke(unittest.TestCase):
+    def test_xcode_readiness_requires_completed_enabled_developer_mode(self) -> None:
+        source = GUEST_READY_SH.read_text()
+        start = source.index("if [[ $REQUIRE_XCODE_UI_TESTING -eq 1 ]]; then")
+        check = source[start : source.index("if [[ $missing -eq 0 ]]", start)]
+        harness = r"""
+set -eu
+REQUIRE_XCODE_UI_TESTING=1; missing=0
+check_ok() { :; }; check_warn() { echo "$*"; missing=1; }; say() { echo "$*"; }
+guest_capture() {
+    case "$2" in
+        /usr/bin/xcodebuild) echo 'Xcode 26.4 Build version 17E';;
+        /usr/bin/automationmodetool) echo 'DOES NOT REQUIRE';;
+        /usr/sbin/DevToolsSecurity) [[ "$3" == -status ]]; echo "$REPORT"; return "$RC";;
+        *) return 1;;
+    esac
+}
+""" + check + '\nexit "$missing"\n'
+        for report, rc, expected in (
+            ("Developer mode is currently enabled.", 0, 0),
+            ("Developer mode is currently disabled.", 0, 1),
+            ("Developer mode is currently enabled.", 1, 1),
+            ("No completed guest result", 75, 1),
+        ):
+            with self.subTest(report=report, rc=rc):
+                proc = subprocess.run(
+                    ["bash", "-c", harness],
+                    env={**os.environ, "REPORT": report, "RC": str(rc)},
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                self.assertEqual(proc.returncode, expected, proc.stderr)
+                if rc == 75:
+                    self.assertIn("developer mode is unknown", proc.stdout)
+                    self.assertNotIn("-enable", proc.stdout)
+
     def test_guest_ready_help_includes_ghosttools_prompt_check(self) -> None:
         proc = subprocess.run(
             ["bash", str(GUEST_READY_SH), "--help"],
@@ -36,9 +72,35 @@ class TestShellScriptSmoke(unittest.TestCase):
         self.assertIn("count of windows of process processName", text)
         self.assertIn('blocking_windows="unknown"', text)
         self.assertIn(
-            '"$EXEC_SH" --socket "$sock_path" --timeout 120 --argv /bin/zsh -lc "$ghosttools_prompt_check"',
+            'guest_capture 120 /bin/zsh -lc "$ghosttools_prompt_check"',
             text,
         )
+
+    def test_console_requires_both_completed_checks_and_successful_guest_exit(self) -> None:
+        text = GUEST_READY_SH.read_text()
+        start = text.index("    if ghosttools_prompt_report=")
+        end = text.index("\nfi\n", start)
+        harness = (
+            "set -eu\nghosttools_prompt_check=fixture\nmissing=0\n"
+            'guest_capture() { echo "$REPORT"; return "$STATUS"; }\n'
+            "check_ok() { :; }; check_warn() { missing=1; }; say() { :; }\n"
+            + text[start:end]
+            + '\nexit "$missing"'
+        )
+        for report, status, expected in [
+            ("", 0, 1),
+            ("Guest console checks complete", 1, 1),
+            ("Guest console checks complete", 0, 0),
+        ]:
+            with self.subTest(report=report, status=status):
+                result = subprocess.run(
+                    ["bash", "-c", harness],
+                    env={**os.environ, "REPORT": report, "STATUS": str(status)},
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                self.assertEqual(result.returncode, expected, result.stderr)
 
     def test_guest_ready_requires_unlocked_console_acknowledgement(self) -> None:
         text = GUEST_READY_SH.read_text()
