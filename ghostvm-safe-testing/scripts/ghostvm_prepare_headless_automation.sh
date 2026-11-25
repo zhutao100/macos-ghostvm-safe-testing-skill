@@ -25,7 +25,8 @@ Usage:
     [--skip-automation-tuning] \
     [--keep-security-responses] \
     [--prime-automation] \
-    [--prime-local-network] \
+    [--prime-ghosttools-local-network] \
+    [--verify-python-local-network </absolute/guest/python>] \
     [--keep-running]
 
 Prepares a disposable GhostVM guest for unattended automation by combining:
@@ -51,15 +52,20 @@ Prepares a disposable GhostVM guest for unattended automation by combining:
 
   - optional interactive priming after boot
     - --prime-automation: triggers AppleEvents prompt in the guest UI
-    - --prime-local-network: triggers Local Network prompt in the guest UI
+    - --prime-ghosttools-local-network: bounded interactive Bonjour browse from the
+      GhostTools shell; not a readiness check. Use --keep-running to inspect the clone.
+      Cannot be combined with Python network verification or snapshot creation.
+    - --verify-python-local-network: require a successful Launch Services Python.app
+      multicast echo before taking a new candidate snapshot; incompatible with --replace-snapshot
 
 Recommended workflow:
   1) start from a known-good base snapshot (for example, clean-state)
   2) apply offline seed while the VM is stopped
-  3) optionally prime any extra app-specific prompts in the guest UI
+  3) verify only the responsible app and capability required by the job
   4) create a new snapshot (for example, automation-ready)
      - if the snapshot already exists, this script fails without deleting it
-     - pass --replace-snapshot only after the user explicitly asks to overwrite
+     - outside Python network preparation, pass --replace-snapshot only on explicit request
+     - for Python, cold-verify the new candidate on a clone before separate publication with a backup
 
 Examples:
   # Pure offline preparation from a clean base snapshot.
@@ -98,12 +104,15 @@ Examples:
     --xcode-ui-testing \
     --user admin
 
-  # Boot after seeding and prime any remaining prompts manually.
+  # Verify an already prepared framework Python.app before taking a new candidate.
   ghostvm_prepare_headless_automation.sh \
     --vm Dev \
-    --snapshot automation-ready \
-    --prime-automation \
-    --prime-local-network
+    --snapshot python-candidate \
+    --skip-local-network --skip-tcc --skip-safari-js-apple-events --skip-automation-tuning \
+    --verify-python-local-network /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14
+
+  Cold-restore the candidate on a disposable clone and repeat the same readiness
+  probe before publication. A GhostTools shell or dns-sd browse does not test Python.app.
 
 Defaults:
   Local Network CIDRs are provided by ghostvm_guest_privacy_seed.py:
@@ -132,7 +141,8 @@ SNAPSHOT_NAME=""
 REPLACE_SNAPSHOT=0
 KEEP_RUNNING=0
 PRIME_AUTOMATION=0
-PRIME_LOCAL_NETWORK=0
+PRIME_GHOSTTOOLS_NETWORK=0
+PYTHON_NETWORK_INTERPRETER=""
 SKIP_LOCAL_NETWORK=0
 SKIP_TCC=0
 SKIP_SAFARI_JS_APPLE_EVENTS=0
@@ -142,13 +152,11 @@ XCODE_UI_TESTING=0
 XCODE_APP="/Applications/Xcode.app"
 SUDO_PASSWORD_ENV="GHOSTVM_GUEST_SUDO_PASSWORD"
 
-CIDRS=()
+SEED_PY="$(dirname "$0")/ghostvm_guest_privacy_seed.py"
+TUNE_PY="$(dirname "$0")/ghostvm_guest_tune_automation.py"
+seed_args=(python3 "$SEED_PY")
+tune_args=(python3 "$TUNE_PY")
 USERS=()
-USER_UIDS=()
-APPLEEVENT_TARGETS=()
-TCC_CLIENTS=()
-TCC_BUNDLE_IDS=()
-TCC_SERVICES=()
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -176,32 +184,14 @@ while [[ $# -gt 0 ]]; do
             REPLACE_SNAPSHOT=1
             shift
             ;;
-        --cidr)
-            CIDRS+=("$2")
+        --cidr | --user-uid | --appleevent-target | --tcc-client | --tcc-bundle-id | --tcc-service)
+            seed_args+=("$1" "$2")
             shift 2
             ;;
         --user)
+            seed_args+=("$1" "$2")
+            tune_args+=("$1" "$2")
             USERS+=("$2")
-            shift 2
-            ;;
-        --user-uid)
-            USER_UIDS+=("$2")
-            shift 2
-            ;;
-        --appleevent-target)
-            APPLEEVENT_TARGETS+=("$2")
-            shift 2
-            ;;
-        --tcc-client)
-            TCC_CLIENTS+=("$2")
-            shift 2
-            ;;
-        --tcc-bundle-id)
-            TCC_BUNDLE_IDS+=("$2")
-            shift 2
-            ;;
-        --tcc-service)
-            TCC_SERVICES+=("$2")
             shift 2
             ;;
         --xcode-ui-testing)
@@ -242,8 +232,16 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --prime-local-network)
-            PRIME_LOCAL_NETWORK=1
+            action_required "--prime-local-network used dns-sd under GhostTools, not Python.app; no VM changes made. For that interactive shell workflow use --prime-ghosttools-local-network --keep-running on a clone. For framework Python use --verify-python-local-network <absolute-guest-interpreter>."
+            ;;
+        --prime-ghosttools-local-network)
+            PRIME_GHOSTTOOLS_NETWORK=1
             shift
+            ;;
+        --verify-python-local-network)
+            [[ "${2:-}" == /* ]] || action_required "--verify-python-local-network requires an absolute guest interpreter path."
+            PYTHON_NETWORK_INTERPRETER="$2"
+            shift 2
             ;;
         --keep-running)
             KEEP_RUNNING=1
@@ -258,6 +256,13 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+if [[ $PRIME_GHOSTTOOLS_NETWORK -eq 1 && (-n "$PYTHON_NETWORK_INTERPRETER" || -n "$SNAPSHOT_NAME" || $REPLACE_SNAPSHOT -eq 1) ]]; then
+    action_required "--prime-ghosttools-local-network is an interactive GhostTools browse only; no VM changes made. Run it separately without snapshot options, test the intended shell job, then stop/restore before creating a candidate."
+fi
+if [[ -n "$PYTHON_NETWORK_INTERPRETER" && $REPLACE_SNAPSHOT -eq 1 ]]; then
+    action_required "--verify-python-local-network is candidate-only and cannot use --replace-snapshot; no VM changes made. Choose a new --snapshot name, cold-verify a clone, then publish separately with a recoverable backup."
+fi
 
 if ! [[ "$SUDO_PASSWORD_ENV" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
     action_required "--sudo-password-env must be a shell variable name, got: $SUDO_PASSWORD_ENV"
@@ -315,8 +320,6 @@ if [[ -L "$VMCTL_PATH" ]]; then
     action_required "vmctl is a symlink ($VMCTL_PATH). Reinstall using the wrapper installer:\n  ghostvm-safe-testing/scripts/install_vmctl_wrapper.sh --ghostvm-app /Applications/GhostVM.app"
 fi
 
-SEED_PY="$(dirname "$0")/ghostvm_guest_privacy_seed.py"
-TUNE_PY="$(dirname "$0")/ghostvm_guest_tune_automation.py"
 GUARD_PY="$(dirname "$0")/ghostvm_automation_guard.py"
 EXEC_SH="$(dirname "$0")/ghostvm_exec.sh"
 REMOTE_EXEC_PY="$(dirname "$0")/ghostvm_remote_exec.py"
@@ -420,6 +423,14 @@ snapshot_exists() {
     return 1
 }
 
+existing_snapshot_error() {
+    local name="$1"
+    if [[ -n "$PYTHON_NETWORK_INTERPRETER" ]]; then
+        action_required "Snapshot '$name' already exists. Choose a new --snapshot name for the Python candidate."
+    fi
+    action_required "Snapshot '$name' already exists. Choose a new --snapshot name, or rerun with --replace-snapshot only after the user explicitly asks to overwrite it."
+}
+
 create_snapshot() {
     local name="$1"
     if snapshot_exists "$name"; then
@@ -429,7 +440,7 @@ create_snapshot() {
                 action_required "Failed to delete existing snapshot '$name'. Ensure the VM is stopped and the snapshot name is valid."
             fi
         else
-            action_required "Snapshot '$name' already exists. Choose a new --snapshot name, or rerun with --replace-snapshot only after the user explicitly asks to overwrite it."
+            existing_snapshot_error "$name"
         fi
     else
         local rc=$?
@@ -451,7 +462,7 @@ preflight_target_snapshot() {
         if [[ $REPLACE_SNAPSHOT -eq 1 ]]; then
             say "[prep] existing snapshot will be replaced: $name"
         else
-            action_required "Snapshot '$name' already exists. Choose a new --snapshot name, or rerun with --replace-snapshot only after the user explicitly asks to overwrite it."
+            existing_snapshot_error "$name"
         fi
     else
         local rc=$?
@@ -486,7 +497,7 @@ if [[ -n "$BASE_SNAPSHOT" ]]; then
     fi
 fi
 
-seed_args=(python3 "$SEED_PY" --bundle "$BUNDLE_PATH")
+seed_args+=(--bundle "$BUNDLE_PATH")
 if [[ $SKIP_LOCAL_NETWORK -eq 1 ]]; then
     seed_args+=(--skip-local-network)
 fi
@@ -496,42 +507,20 @@ fi
 if [[ $SKIP_SAFARI_JS_APPLE_EVENTS -eq 1 ]]; then
     seed_args+=(--skip-safari-js-apple-events)
 fi
-for cidr in "${CIDRS[@]}"; do
-    seed_args+=(--cidr "$cidr")
-done
-for user in "${USERS[@]}"; do
-    seed_args+=(--user "$user")
-done
-for uid in "${USER_UIDS[@]}"; do
-    seed_args+=(--user-uid "$uid")
-done
-for target in "${APPLEEVENT_TARGETS[@]}"; do
-    seed_args+=(--appleevent-target "$target")
-done
-for client in "${TCC_CLIENTS[@]}"; do
-    seed_args+=(--tcc-client "$client")
-done
-for bundle_id in "${TCC_BUNDLE_IDS[@]}"; do
-    seed_args+=(--tcc-bundle-id "$bundle_id")
-done
-for service in "${TCC_SERVICES[@]}"; do
-    seed_args+=(--tcc-service "$service")
-done
 if [[ $XCODE_UI_TESTING -eq 1 ]]; then
     seed_args+=(--xcode-ui-testing --xcode-app "$XCODE_APP")
 fi
 
-say "[prep] applying offline guest-disk seed"
-"${seed_args[@]}"
+if [[ $SKIP_LOCAL_NETWORK -eq 0 || $SKIP_TCC -eq 0 || $SKIP_SAFARI_JS_APPLE_EVENTS -eq 0 ]]; then
+    say "[prep] applying offline guest-disk seed"
+    "${seed_args[@]}"
+fi
 
 if [[ $SKIP_AUTOMATION_TUNING -eq 0 ]]; then
-    tune_args=(python3 "$TUNE_PY" --bundle "$BUNDLE_PATH")
+    tune_args+=(--bundle "$BUNDLE_PATH")
     if [[ $KEEP_SECURITY_RESPONSES -eq 1 ]]; then
         tune_args+=(--keep-security-responses)
     fi
-    for user in "${USERS[@]}"; do
-        tune_args+=(--user "$user")
-    done
     say "[prep] applying offline vanilla-macOS automation tuning"
     "${tune_args[@]}"
 fi
@@ -614,7 +603,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [[ $PRIME_AUTOMATION -eq 0 && $PRIME_LOCAL_NETWORK -eq 0 && $XCODE_UI_TESTING -eq 0 ]]; then
+if [[ $PRIME_AUTOMATION -eq 0 && $PRIME_GHOSTTOOLS_NETWORK -eq 0 && -z "$PYTHON_NETWORK_INTERPRETER" && $XCODE_UI_TESTING -eq 0 ]]; then
     if [[ $KEEP_RUNNING -eq 1 ]]; then
         say "[prep] note: --keep-running has no effect because no priming step booted the guest"
     fi
@@ -696,9 +685,12 @@ run_xcode_ui_testing_bootstrap() {
 
     local user_args=""
     local user
-    for user in "${USERS[@]}"; do
-        user_args+=" --user $(shell_quote "$user")"
-    done
+    # Stock Bash 3.2 treats an empty array expansion as unbound under set -u.
+    if ((${#USERS[@]})); then
+        for user in "${USERS[@]}"; do
+            user_args+=" --user $(shell_quote "$user")"
+        done
+    fi
 
     local remote_cmd
     remote_cmd="$(
@@ -729,20 +721,11 @@ EOF
 
 prime_automation_prompts() {
     say "[prep] priming Automation (AppleEvents) prompt via osascript → System Events"
-    say "[prep] Watch the guest UI and click Allow/OK if prompted."
+    say "[prep] Inspect only the intended AppleEvents request for System Events. Leave unrelated prompts unanswered."
     "$EXEC_SH" --socket "$sock_path" --timeout 300 --argv \
         /usr/bin/osascript \
         -e 'tell application "System Events" to get name of every process' \
-        >/dev/null || true
-}
-
-prime_local_network_prompt() {
-    say "[prep] priming Local Network prompt via dns-sd browse (expected to time out)"
-    say "[prep] Watch the guest UI and click Allow/OK if prompted."
-    say "[prep] Use this for traffic that is not covered by the seeded CIDR exemptions."
-    set +e
-    "$EXEC_SH" --socket "$sock_path" --timeout 60 --argv /usr/bin/dns-sd -B _services._dns-sd._udp local. >/dev/null 2>&1
-    set -e
+        >/dev/null || action_required "The System Events query did not succeed; no snapshot created."
 }
 
 if [[ $XCODE_UI_TESTING -eq 1 ]]; then
@@ -752,8 +735,26 @@ fi
 if [[ $PRIME_AUTOMATION -eq 1 ]]; then
     prime_automation_prompts
 fi
-if [[ $PRIME_LOCAL_NETWORK -eq 1 ]]; then
-    prime_local_network_prompt
+if [[ $PRIME_GHOSTTOOLS_NETWORK -eq 1 ]]; then
+    say "[prep] requesting a Bonjour browse from the GhostTools shell. Inspect the named principal in the guest; this does not test Python.app."
+    # shellcheck disable=SC2016 # Expand positional arguments and the PID in the guest shell.
+    if ! browse_result="$("$EXEC_SH" --socket "$sock_path" --timeout 30 --argv /bin/sh -c '
+        "$@" >/dev/null & browser=$!
+        /bin/sleep 12
+        kill "$browser" || exit 1
+        wait "$browser" 2>/dev/null || :
+        echo ghosttools-browse-ran
+    ' ghosttools-browse /usr/bin/dns-sd -B _services._dns-sd._udp local.)" || [[ "$browse_result" != "ghosttools-browse-ran" ]]; then
+        action_required "GhostTools browse did not complete its bounded trigger; inspect the guest or transport. No snapshot created."
+    fi
+    say "[prep] GhostTools browse ran; this is not a permission or readiness check. Verify the intended shell job's data exchange separately."
+fi
+if [[ -n "$PYTHON_NETWORK_INTERPRETER" ]]; then
+    say "[prep] verifying the selected Python.app via Launch Services; no GhostTools grant is needed for this probe"
+    "$(dirname "$0")/ghostvm_guest_ready.sh" --bundle "$BUNDLE_PATH" --python "$PYTHON_NETWORK_INTERPRETER" \
+        --python-network-only ||
+        action_required "Python snapshot readiness did not pass; no snapshot created. Use the failing transport, Python.app echo or console diagnostic above. Do not approve an unrelated prompt."
+    say "[prep] warm Python.app check passed; cold-verify a clone of the candidate before publication"
 fi
 
 if [[ -z "$SNAPSHOT_NAME" ]]; then
@@ -765,6 +766,9 @@ say "[prep] stopping VM (snapshot requires stopped VM)"
 vmctl stop "$BUNDLE_PATH" >/dev/null 2>&1 || true
 wait_for_vm_stop || action_required "Timed out waiting for VM to stop. Stop it in GhostVM GUI and retry snapshot creation."
 
+if [[ -n "$PYTHON_NETWORK_INTERPRETER" ]]; then
+    restore_automation_guard || action_required "Python candidate not created: could not restore the clone's persistent configuration."
+fi
 create_snapshot "$SNAPSHOT_NAME"
 
 STARTED_BY_SCRIPT=0

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "validated_on": "2026-11-25",
-  "skill_version": "0.7.1",
+  "validated_on": "2026-11-26",
+  "skill_version": "0.7.2",
   "host": {
     "macos": "26.7.1",
     "build": "25G241",
@@ -13,7 +13,7 @@
   },
   "host_checks": {
     "command": "python3 tools/check.py",
-    "unit_tests_passed": 92,
+    "unit_tests_passed": 102,
     "unit_tests_failed": 0,
     "shell_syntax": "Every shell helper checked individually",
     "python_syntax": "All Python helpers and the check tool",
@@ -36,14 +36,32 @@
     ]
   },
   "framework_python_local_network": {
-    "validated_on_utc": "2026-11-25",
+    "preparation_boundary": "Candidate only: both argument orders combining Python network preparation with --replace-snapshot stop before vmctl, leaving the target unchanged. A warm echo never authorizes replacement.",
+    "persistent_configuration": "On a disposable macOS 26.7.2 clone, the old candidate saved temporary NAT, empty shares and no forwards. Stopping and restoring before snapshot creation preserved the intended full config, including a read-only share, bridged network and a disabled port forward. A separate cold clone passed the Python.app echo, console and Xcode checks under its own temporary guards. No new grant or published snapshot replacement.",
+    "validated_on_utc": "2026-11-26",
+    "interactive_ghosttools_browse": "On an owned macOS 26.7.2 clone the explicit shell trigger completed its bounded Bonjour browse. A post-browse UI scan found no alert; this is neither a data exchange nor proof of consent. No approval or snapshot was made. After stopping, the original config and all three helper defaults matched the guard. Mocked checks also cover browse failure, preflight conflicts and both launcher choices in the old flag's migration.",
     "console_result_capture": "On a clone of the published macOS 26.7.2 snapshot the direct console scan returned guest 408. The same scan detached returned zero with the console unlocked and no blockers. The updated combined Python, prompt and Xcode checks all acknowledged success without changing consent.",
     "method": "Launch the selected Python.app via Launch Services as the logged-in user; require receipt of its own multicast nonce with TTL zero. Never infer approval from loopback HTTP, UDP connect, a healthy helper, or another app's prompt.",
     "macos_26_7_2": {
       "build": "25G332",
       "python": "3.14.9 (Python.org universal2)",
       "before": "Loopback HTTP and UDP connect worked. Sending the echo failed before approval. GhostTools exec and Launch Services produced differently attributed alerts.",
-      "after": "Only the Python Local Network alert was approved. The echo and absence of a blocking alert were verified on a cold candidate and a fresh clone of the published snapshot; a Settings-window XCTest passed on the latter."
+      "after": "Only the Python Local Network alert was approved. A Settings-window XCTest passed on a cold clone of the published snapshot.",
+      "published_snapshot": "macos-26/automation-ready",
+      "interpreter": "/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14",
+      "cold_launchers": {
+        "launch_services_python_app": {
+          "status": "passed_cold",
+          "launcher": "Launch Services as the logged-in user, org.python.python",
+          "observed": "Received the process's own multicast nonce (TTL zero). No blocking console alert. Both the Python-only profile and the combined Python, prompt and Xcode readiness checks passed without another grant."
+        },
+        "direct_ghosttools_shell": {
+          "status": "failed_cold",
+          "launcher": "GhostTools safe runner, non-root shell, same interpreter",
+          "observed": "The identical multicast echo failed with [Errno 32] Broken pipe. There were zero blocking alerts before the probe and one new Local Network alert naming GhostTools afterward.",
+          "consent": "Left unanswered. This launcher is not ready for unattended multicast; the Python.app result is not transferable."
+        }
+      }
     },
     "other_prepared_images": [
       {"macos": "15.6.1 (24G90)", "python": "3.14.4 (Homebrew, ad-hoc)", "result": "Warm echo passed after Allow, but a cold clone failed; original snapshot unchanged."},

@@ -265,17 +265,19 @@ ghostvm-safe-testing/scripts/ghostvm_prepare_headless_automation.sh \
   --replace-snapshot
 ```
 
-Use interactive priming only for approvals that are intentionally outside the seeded baseline:
+For Python-only maintenance on an **already prepared clone**, leave network exemptions, TCC, Safari and system preferences unchanged. Check the selected `Python.app` through Launch Services before taking a new candidate:
 
 ```bash
 ghostvm-safe-testing/scripts/ghostvm_prepare_headless_automation.sh \
   --vm <Name> \
-  --snapshot automation-ready \
-  --prime-automation \
-  --prime-local-network
+  --snapshot python-candidate \
+  --skip-local-network --skip-tcc --skip-safari-js-apple-events --skip-automation-tuning \
+  --verify-python-local-network /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14
 ```
 
-See: `ghostvm-safe-testing/references/headless-automation-gating.md`
+Cold-verify a separate clone with the same interpreter as preparation. For the recorded `macos-26/automation-ready` Python.org profile, run `ghostvm_guest_ready.sh --vm <clone> --python /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14 --python-network-only`. The Launch Services echo and unlocked-console checks passed. The **same interpreter from a GhostTools shell failed cold** with `Broken pipe` and a separate GhostTools prompt. Do not use that snapshot for unattended shell multicast on the strength of the Python.app grant. See [launcher-specific preparation](ghostvm-safe-testing/references/headless-automation-gating.md#check-the-intended-launcher-before-snapshot-creation).
+
+For an explicitly interactive **GhostTools-shell** job, migrate `--prime-local-network` to `--prime-ghosttools-local-network --keep-running`. This runs a bounded Bonjour browse, not a Python or permission check. Use the [shell priming and candidate procedure](ghostvm-safe-testing/references/headless-automation-gating.md#prime-a-ghosttools-shell-job) to avoid changing unrelated settings or snapshotting an unanswered alert.
 
 ## First agent-driven run
 

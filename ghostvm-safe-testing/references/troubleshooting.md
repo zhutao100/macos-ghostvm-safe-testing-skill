@@ -168,6 +168,12 @@ ghostvm-safe-testing/scripts/ghostvm_prepare_headless_automation.sh \
 
 ## Xcode/XCTest UI testing still prompts
 
+### A previously working Accessibility tree disappears
+
+Readiness is a point-in-time check, not a guarantee that the console stays unlocked. If an unattended UI run starts returning empty or incomplete trees, preserve its evidence and repeat `ghostvm_guest_ready.sh --vm <clone> --require-ghosttools-prompts-clear --require-xcode-ui-testing`. For Python network jobs also pass the original absolute `--python` path and `--require-python-local-network`: the Python.app echo can pass while the console is locked and no permission alert is present.
+
+On an owned clone configured for unattended login, stop the failed UI job and cold-start the **current clone disk** under its existing guard; reverting the prepared snapshot would discard guest-local builds. Wait for guest exec and shares, confirm an unlocked console, then repeat the failed check with the same inputs. Without an unlocked session, report the missing UI evidence. Do not change a grant or replace a snapshot to resolve a locked console.
+
 ### “XCTest is trying to Enable UI Automation” or timeout while enabling automation mode
 
 This is the XCTest Automation Mode authentication gate. It is not fixed by editing `TCC.db` alone.
@@ -271,20 +277,16 @@ See `references/remote-exec.md`.
 
 ## Local Network still blocks traffic
 
+For Python, follow [cold verification for the responsible launcher](headless-automation-gating.md#prime-the-responsible-python-app). On a disposable clone, run `ghostvm_guest_ready.sh --vm <Clone> --python <absolute-guest-interpreter> --python-network-only` for a Launch Services `Python.app` job. Require its multicast echo and an unlocked, alert-free console again on a **cold candidate** before publishing; repeat on a fresh clone of the published snapshot. An Allow click, a warm echo, or `--require-python` alone is not sufficient. A direct GhostTools-shell job needs its own cold exchange under that launcher.
+
 ### The traffic is outside your seeded CIDRs
 
-The offline helper only exempts the CIDRs you seed. If your workflow talks to other ranges, either:
-
-- add those ranges with repeatable `--cidr`
-- run the traffic from an auto-allowed context inside the guest (root daemon / Terminal / SSH)
-- or prime the Local Network prompt once and snapshot the result
-
-Example:
+The offline helper exempts only the configured CIDRs. If the job actually needs another range, add that specific range to a new candidate. Successful traffic from root, Terminal or SSH does not certify the intended app.
 
 ```bash
 ghostvm-safe-testing/scripts/ghostvm_prepare_headless_automation.sh \
   --vm <Name> \
-  --snapshot automation-ready \
+  --snapshot network-candidate \
   --cidr 100.64.0.0/10 \
   --cidr fd00:1234::/64
 ```

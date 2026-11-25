@@ -11,7 +11,7 @@ Everything else exists to support that skill (scripts, assets, references).
 - `ghostvm-safe-testing/SKILL.md` — primary entrypoint (keep it concise; progressive disclosure)
 - `ghostvm-safe-testing/scripts/` — executable helpers used by agents
   - `ghostvm_doctor.sh` — host + VM sanity checks
-  - `ghostvm_guest_ready.sh` — guest dev-ready checks (CLT, optional functional Python/minimum version, Rosetta, GhostTools prompt readiness, Xcode UI-testing readiness)
+  - `ghostvm_guest_ready.sh` — full developer readiness (CLT, optional Python, Rosetta, GhostTools and Xcode UI testing); `--python-network-only` checks the selected Python.app echo and console independently of developer tools
   - `ghostvm_guest_os_check.py` — read-only guest OS/build and usable-memory verification against the configured allocation
   - `ghostvm_guest_privacy_seed.py` — offline guest-disk seeding for Local Network defaults, Safari JavaScript-from-Apple-Events preference, baseline TCC rows, and Xcode UI-testing TCC candidates
   - `ghostvm_guest_tune_automation.py` — offline vanilla macOS tuning for disposable automation snapshots (updates, lock timing, Time Machine, Spotlight)
@@ -59,7 +59,7 @@ Everything else exists to support that skill (scripts, assets, references).
 5. **Be explicit about assumptions**
    - macOS 15+ on Apple Silicon
    - GhostVM installed
-   - `vmctl` available on PATH
+   - `vmctl` on PATH; test preparation's default argv with `/bin/bash` (stock macOS 3.2) and a mock `vmctl`, not only Homebrew Bash
    - prepared VM with GhostTools running
    - local VM resources may be documented in `ghostvm-safe-testing/config/local-vms.json`
    - for macOS 27 protected TCC stores, select the guest UID with `--user-uid`; read `ghostvm-safe-testing/references/runtime-compatibility.md` before changing discovery or cross-version behavior
@@ -67,7 +67,7 @@ Everything else exists to support that skill (scripts, assets, references).
    - pin v2/v3 selection with a private wrapper directory on `PATH`, not a global CLI replacement
    - keep long jobs detached with atomic artifact completion; an exec timeout does not override v3's transport idle limit
    - use the shared `ghostvm_remote_exec.py --wait-ready` probe for startup gates; do not duplicate short shell retry loops or retry mutating guest commands
-   - require completed guest results for Python, Local Network and Xcode prerequisites; a transport timeout is not an interpreter or permission verdict. Test the responsible app with real data, not loopback.
+   - require completed guest results for Python, Local Network and Xcode prerequisites. The optional GhostTools-shell browse only triggers interaction; never use it or a transport timeout as a readiness or snapshot verdict. Test the intended launcher with real data.
    - for OS upgrades, follow `references/guest-os-upgrades.md`; do not use host IPSW restore or the reverting safe-test loop, and require target guest `sw_vers` plus healthy usable memory before publication
    - preparation reverts its base snapshot; after upgrading, create a new base rather than preparing from the old `clean-state`
    - guest exec is possible with a locked console; require an unlocked session and completed human-only Setup Assistant before UI validation or unattended snapshot publication

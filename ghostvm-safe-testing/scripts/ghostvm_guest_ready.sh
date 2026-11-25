@@ -5,13 +5,17 @@ usage() {
     cat <<'USAGE'
 Usage:
   ghostvm_guest_ready.sh --vm <Name> [--bundle /path/to/<Name>.GhostVM] [--root ~/VMs] [--require-rosetta] [--require-ghosttools-prompts-clear] [--require-xcode-ui-testing] [--require-python <major.minor>] [--python <guest-executable>] [--require-python-local-network]
+  ghostvm_guest_ready.sh --vm <Name> --python-network-only --python </absolute/guest/python> [--require-python <major.minor>]
 
 Checks (inside the guest, via Host API):
   - Host helper /health followed by successful guest commands
-  - Xcode Command Line Tools present (xcode-select -p)
+  - Normal developer readiness requires Xcode Command Line Tools (xcode-select -p).
+    For a Python snapshot, --python-network-only checks only the selected Python.app
+    echo and an unlocked, alert-free console. No CLT, Xcode, Rosetta or default-browser requirement.
   - (optional) selected Python version and functional native stdlib imports
-    when --require-python is set; --python defaults to python3 in the guest login PATH
+    when --require-python is set; a stdlib-only check may use python3 in the guest login PATH
   - (opt-in) selected framework Python.app's guest-local multicast echo via Launch Services;
+    both Local Network modes require --python /absolute/guest/interpreter before VM contact;
     can surface its Local Network prompt; never answers it or tests GhostTools' own grant
   - (optional) Rosetta present (pkgutil receipt) when --require-rosetta is set
   - (optional) GhostTools guest setup window prerequisites when
@@ -47,6 +51,7 @@ REQUIRE_GHOSTTOOLS_PROMPTS_CLEAR=0
 REQUIRE_XCODE_UI_TESTING=0
 REQUIRE_PYTHON=""
 REQUIRE_PYTHON_LOCAL_NETWORK=0
+PYTHON_NETWORK_ONLY=0
 GUEST_PYTHON="python3"
 
 while [[ $# -gt 0 ]]; do
@@ -83,8 +88,14 @@ while [[ $# -gt 0 ]]; do
             REQUIRE_PYTHON_LOCAL_NETWORK=1
             shift
             ;;
+        --python-network-only)
+            PYTHON_NETWORK_ONLY=1
+            REQUIRE_PYTHON_LOCAL_NETWORK=1
+            shift
+            ;;
         --python)
-            GUEST_PYTHON="$2"
+            GUEST_PYTHON="${2:-}"
+            [[ -n "$GUEST_PYTHON" && "$GUEST_PYTHON" != --* ]] || action_required "--python requires a guest interpreter"
             shift 2
             ;;
         -h | --help)
@@ -97,6 +108,12 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+if [[ $REQUIRE_PYTHON_LOCAL_NETWORK -eq 1 && "$GUEST_PYTHON" != /* ]]; then
+    action_required "Python Local Network checks require --python /absolute/guest/interpreter from the prepared snapshot."
+fi
+if [[ $PYTHON_NETWORK_ONLY -eq 1 && ($REQUIRE_XCODE_UI_TESTING -eq 1 || $REQUIRE_ROSETTA -eq 1 || $REQUIRE_GHOSTTOOLS_PROMPTS_CLEAR -eq 1) ]]; then
+    action_required "--python-network-only includes the console check; use full readiness for GhostTools configuration, Rosetta or Xcode checks."
+fi
 if [[ -n "$REQUIRE_PYTHON" && ! "$REQUIRE_PYTHON" =~ ^[0-9]+\.[0-9]+$ ]]; then
     action_required "--require-python must be a major.minor version, for example 3.13"
 fi
@@ -150,12 +167,11 @@ REMOTE_EXEC_PY="$(dirname "$0")/ghostvm_remote_exec.py"
 EXEC_SH="$(dirname "$0")/ghostvm_exec.sh"
 
 # Determine guest arch.
-arch="$(python3 "$REMOTE_EXEC_PY" --socket "$sock_path" /usr/bin/arch 2>/dev/null | tr -d '[:space:]' || true)"
-if [[ -z "$arch" ]]; then
-    arch="unknown"
+arch=""
+if [[ $PYTHON_NETWORK_ONLY -eq 0 ]]; then
+    arch="$(python3 "$REMOTE_EXEC_PY" --socket "$sock_path" /usr/bin/arch 2>/dev/null | tr -d '[:space:]' || true)"
+    say "[guest-ready] arch=${arch:-unknown}"
 fi
-
-say "[guest-ready] arch=$arch"
 
 missing=0
 
@@ -228,7 +244,9 @@ PY
 fi
 
 # Xcode CLT presence.
-if clt_report="$(guest_capture 120 /usr/bin/xcode-select -p 2>&1)" &&
+if [[ $PYTHON_NETWORK_ONLY -eq 1 ]]; then
+    say "[guest-ready] Python network/console profile (developer tools not required)"
+elif clt_report="$(guest_capture 120 /usr/bin/xcode-select -p 2>&1)" &&
     [[ "$clt_report" == /* ]]; then
     check_ok "Xcode Command Line Tools detected (xcode-select -p)"
 else
@@ -262,20 +280,20 @@ if [[ "$arch" == "arm64" ]]; then
         say "  Install (user-driven): launch an Intel-only binary; macOS prompts to install Rosetta"
         say "  Install (CLI): sudo /usr/sbin/softwareupdate --install-rosetta --agree-to-license"
     fi
-else
+elif [[ $PYTHON_NETWORK_ONLY -eq 0 ]]; then
     say "[SKIP] Rosetta check (guest arch is not arm64)"
 fi
 
-if [[ $REQUIRE_GHOSTTOOLS_PROMPTS_CLEAR -eq 1 ]]; then
+if [[ $REQUIRE_GHOSTTOOLS_PROMPTS_CLEAR -eq 1 || $PYTHON_NETWORK_ONLY -eq 1 ]]; then
     ghosttools_prompt_check="$(
-        cat <<'GUESTSH'
-set -euo pipefail
+        printf '%s\n' 'set -euo pipefail' 'missing=0'
+        if [[ $REQUIRE_GHOSTTOOLS_PROMPTS_CLEAR -eq 1 ]]; then
+            cat <<'GUESTSH'
 domain="org.ghostvm.com.ghostvm.guest-tools"
 autostart_key="org.ghostvm.ghosttools.autoStartEnabled"
 autoupdate_key="org.ghostvm.ghosttools.autoUpdateEnabled"
 exe="/Applications/GhostTools.app/Contents/MacOS/GhostTools"
 plist="$HOME/Library/LaunchAgents/$domain.plist"
-missing=0
 
 if [[ -x "$exe" ]]; then
   echo "[OK] GhostTools is installed in /Applications"
@@ -329,6 +347,9 @@ for scheme in http https; do
     missing=1
   fi
 done
+GUESTSH
+        fi
+        cat <<'GUESTSH'
 
 gui_session_state="$(/usr/bin/osascript -l JavaScript -e '
   function run() {
@@ -384,15 +405,16 @@ GUESTSH
         while IFS= read -r line; do
             [[ -n "$line" ]] && say "$line"
         done <<<"$ghosttools_prompt_report"
-        check_ok "GhostTools setup and system-alert prerequisites are satisfied"
+        check_ok "Requested console and system-alert checks passed"
     else
-        check_warn "GhostTools setup or system-alert prerequisites are incomplete"
+        check_warn "Requested console or system-alert checks did not pass"
         if [[ -n "$ghosttools_prompt_report" ]]; then
             printf '%s\n' "$ghosttools_prompt_report" | sed 's/^/  /' >&2
         fi
         say "  Unlock the guest and inspect CoreServicesUIAgent, UserNotificationCenter, and Setup Assistant; complete onboarding and resolve blocking browser/account alerts before UI tests."
-        say "  Fix: inside the disposable guest, run GhostTools from /Applications once, enable Auto Start and Auto Update, set it as the default browser, answer the notification prompt, then snapshot."
-        say "  Note: default-browser readiness prevents GhostTools Setup and URL forwarding prompts; notification authorization may still require one interactive approval on fresh macOS installs."
+        if [[ $REQUIRE_GHOSTTOOLS_PROMPTS_CLEAR -eq 1 ]]; then
+            say "  For a GhostTools setup failure, inspect its installation, auto-start, auto-update and default-browser configuration. Do not approve an unrelated alert."
+        fi
     fi
 fi
 

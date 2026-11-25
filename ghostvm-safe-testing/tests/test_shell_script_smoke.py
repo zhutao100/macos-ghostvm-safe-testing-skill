@@ -81,7 +81,7 @@ guest_capture() {
         start = text.index("    if ghosttools_prompt_report=")
         end = text.index("\nfi\n", start)
         harness = (
-            "set -eu\nghosttools_prompt_check=fixture\nmissing=0\n"
+            "set -eu\nghosttools_prompt_check=fixture\nmissing=0\nREQUIRE_GHOSTTOOLS_PROMPTS_CLEAR=1\n"
             'guest_capture() { echo "$REPORT"; return "$STATUS"; }\n'
             "check_ok() { :; }; check_warn() { missing=1; }; say() { :; }\n"
             + text[start:end]

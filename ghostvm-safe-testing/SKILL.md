@@ -4,7 +4,7 @@ description: Use GhostVM/vmctl to run macOS tests in a disposable VM with snapsh
 license: MIT
 metadata:
   author: ghostvm-safe-testing-skill
-  version: "0.7.1"
+  version: "0.7.2"
   compatibility: macOS 15, 26, and 27 on Apple Silicon with GhostVM installed, a prepared .GhostVM bundle, GhostTools running in the guest, and Python 3 on the host.
 ---
 
@@ -70,7 +70,7 @@ Rules:
 
 - For macOS 27, pass `--user <name> --user-uid <uid>` when selecting an account. Obtain the UID with `id -u` inside the guest, not from the ownership-disabled host mount. The seeder discovers protected TCC containers using their metadata and fails rather than guessing a selected user's UID.
 - If `--snapshot` already exists, choose a new snapshot name.
-- Use `--replace-snapshot` only after explicit user instruction to overwrite that snapshot.
+- Python network preparation is candidate-only: never combine `--verify-python-local-network` with `--replace-snapshot`. Preparation stops the guest and restores its persistent config before snapshotting. Cold-verify a clone of the candidate, retain the original backup, then [publish separately](references/runtime-compatibility.md). Other preparation can use `--replace-snapshot` only on explicit instruction to overwrite that snapshot.
 - Use `--keep-security-responses` only when the user wants Security Responses/system data auto-install to remain unchanged.
 
 For Xcode/XCTest UI automation:
@@ -82,22 +82,26 @@ scripts/ghostvm_prepare_xcode_ui_testing.sh \
   --user agent
 ```
 
-Then verify guest UI prompt readiness:
+For a job requiring Python.org Local Network **and** Xcode UI testing, run all three checks on the cold clone (`clone` is its VM name). The network flag alone does not inspect blocking alerts or certify Xcode. For UI-only jobs, omit the Python path and network flag.
 
 ```bash
 scripts/ghostvm_guest_ready.sh \
-  --vm <Name> \
+  --vm "$clone" \
+  --python /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14 \
+  --require-python-local-network \
   --require-ghosttools-prompts-clear \
   --require-xcode-ui-testing
 ```
 
 For Python workflows, add `--require-python 3.13` (or the project's minimum). The check launches the selected interpreter once and polls for its exit status and functional XML/SQLite result. A lost guest-exec reply is not evidence of a broken interpreter; require a zero exit from the combined readiness command. Use `--python /opt/homebrew/bin/python3.14` to select a versioned executable. Verify the actual login-shell command the job uses. See [Guest Python](references/macos-dev-testing-ready.md#guest-python).
 
-`--require-python-local-network` uses Launch Services (`open -a`) to start the selected framework `Python.app` and verify a guest-local multicast echo. A Python command run by a GhostTools shell can prompt for **GhostTools** instead. Before calling that job unattended-ready, cold-test its actual launcher with a data exchange, not just a loopback server or UDP `connect`. The readiness check never answers a prompt. See [Local Network priming](references/headless-automation-gating.md#prime-the-responsible-python-app). Recheck the unlocked console immediately before UI tests after a long build.
+For Python Local Network maintenance on an already prepared clone, use the [narrow candidate command](references/headless-automation-gating.md#check-the-intended-launcher-before-snapshot-creation); it skips all four unrelated offline steps. Cold-check a clone with `ghostvm_guest_ready.sh --vm <clone> --python /absolute/guest/interpreter --python-network-only`. For full developer readiness, keep the same `--python` path and substitute `--require-python-local-network` plus the required developer flags. Both modes require an absolute interpreter. The probe checks the selected `Python.app` through Launch Services, not a GhostTools shell. Cold-test a different launcher's own data exchange; do not grant GhostTools for a Python.app job. See [Local Network priming](references/headless-automation-gating.md#prime-the-responsible-python-app).
 
 Require a zero exit from the combined readiness command. Xcode selection, version and developer-mode checks poll for completed guest results too. An unconfirmed transport response is not grounds to change permissions or republish a snapshot.
 
-Read deeper prep details only when needed:
+For an explicitly requested interactive GhostTools-shell browse, use [the separate `--prime-ghosttools-local-network` workflow](references/headless-automation-gating.md#prime-a-ghosttools-shell-job). It neither verifies Python nor creates a snapshot.
+
+Recheck the unlocked console before UI tests after a long build. Read deeper prep details only when needed:
 
 - `references/headless-automation-gating.md`
 - `references/macos-dev-testing-ready.md`

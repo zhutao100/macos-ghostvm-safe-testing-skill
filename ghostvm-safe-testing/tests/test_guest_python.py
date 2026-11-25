@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -9,6 +10,121 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/ghostvm_guest_ready.sh"
+
+
+class TestPythonSnapshotGate(unittest.TestCase):
+    def test_cold_check_rejects_an_unselected_interpreter_before_vm_contact(self) -> None:
+        self.check_interpreter_before_vm_contact("--python-network-only")
+
+    def test_developer_network_check_requires_the_same_interpreter_before_vm_contact(self) -> None:
+        self.check_interpreter_before_vm_contact(
+            "--require-python-local-network",
+            "--require-ghosttools-prompts-clear",
+            "--require-xcode-ui-testing",
+        )
+
+    def check_interpreter_before_vm_contact(self, *profile: str) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = root / "Guest.GhostVM"
+            bundle.mkdir()
+            contacted = root / "contacted"
+            vmctl = root / "vmctl"
+            vmctl.write_text('#!/bin/sh\ntouch "$CONTACTED"\nexit 1\n')
+            vmctl.chmod(0o755)
+            for selection in ([], ["--python", "python3"], ["--python", "./bin/python"]):
+                with self.subTest(selection=selection):
+                    contacted.unlink(missing_ok=True)
+                    proc = subprocess.run(
+                        [
+                            "/bin/bash",
+                            SCRIPT,
+                            "--bundle",
+                            bundle,
+                            *profile,
+                            *selection,
+                        ],
+                        env=os.environ
+                        | {"PATH": f"{root}:{os.environ['PATH']}", "CONTACTED": str(contacted)},
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                    )
+                    self.assertNotEqual(proc.returncode, 0)
+                    self.assertFalse(
+                        contacted.exists(), "vmctl was contacted without an absolute Python path"
+                    )
+                    self.assertIn("--python /absolute/guest/interpreter", proc.stderr)
+
+    def test_python_console_gate_is_independent_of_developer_tools(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = root / "Guest.GhostVM"
+            bundle.mkdir()
+            script = root / SCRIPT.name
+            shutil.copyfile(SCRIPT, script)
+            shutil.copyfile(
+                SCRIPT.with_name("guest_python_local_network.py"),
+                root / "guest_python_local_network.py",
+            )
+            mock = """#!/usr/bin/env python3
+from pathlib import Path
+import os,sys
+name,args=Path(sys.argv[0]).name,sys.argv[1:]
+root=Path(os.environ['FAKE_GUEST'])
+if name=='vmctl' and args[0]=='socket': print('fixture.sock')
+elif name=='ghostvm_remote_exec.py': print('x86_64')
+elif name=='uuidgen': print('test-job')
+elif name=='ghostvm_exec.sh':
+    cmd=args[args.index('--argv')+1]
+    if cmd=='/bin/zsh':
+        real=args[args.index('_')+2:]
+        if real[0]=='/usr/bin/xcode-select': kind='clt'; msg='no developer tools'
+        elif real[0]=='/fixture/python': kind='echo'; msg='Python.app Local Network echo OK'
+        elif real[0]=='/bin/zsh': kind='console'; msg='Guest console checks complete'
+        else: raise ValueError(real)
+        with (root/'calls').open('a') as log: print(kind,file=log)
+        bad=kind in ('clt',os.environ.get('FAIL_GATE'))
+        (root/'report').write_text((kind+' failed' if bad else msg)+'\\nGUEST_EXIT='+str(int(bad)))
+    elif cmd=='/bin/sh': print((root/'report').read_text())
+"""
+            for name in ("vmctl", "ghostvm_remote_exec.py", "ghostvm_exec.sh", "uuidgen"):
+                tool = root / name
+                tool.write_text(mock)
+                tool.chmod(0o755)
+            env = os.environ | {"FAKE_GUEST": tmp, "PATH": f"{root}:{os.environ['PATH']}"}
+
+            def run(*args, failure=""):
+                (root / "calls").write_text("")
+                proc = subprocess.run(
+                    [
+                        "/bin/bash",
+                        str(script),
+                        "--bundle",
+                        str(bundle),
+                        "--python",
+                        "/fixture/python",
+                        *args,
+                    ],
+                    env=env | {"FAIL_GATE": failure},
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                return proc, (root / "calls").read_text().splitlines()
+
+            full, calls = run(
+                "--require-python-local-network", "--require-ghosttools-prompts-clear"
+            )
+            self.assertNotEqual(full.returncode, 0)
+            self.assertIn("Xcode Command Line Tools could not be verified", full.stderr)
+            self.assertIn("Python.app Local Network echo OK", full.stderr)
+            self.assertIn("Guest console checks complete", full.stderr)
+            self.assertIn("clt", calls)
+            for failed in ("", "echo", "console"):
+                proc, calls = run("--python-network-only", failure=failed)
+                self.assertEqual(proc.returncode, int(bool(failed)), proc.stderr)
+                self.assertEqual(calls, ["echo", "console"])
 
 
 class TestGuestPython(unittest.TestCase):
@@ -139,7 +255,7 @@ check_ok() { echo "$*"; }; check_warn() { exit 1; }; say() { :; }
 
     def test_local_network_requires_opt_in_guest_success_and_echo(self) -> None:
         text = SCRIPT.read_text()
-        start = text.index("if [[ $REQUIRE_PYTHON_LOCAL_NETWORK")
+        start = text.index("if [[ $REQUIRE_PYTHON_LOCAL_NETWORK -eq 1 ]]; then")
         end = text.index("\n# Rosetta", start)
         harness = """
 set -eu

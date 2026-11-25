@@ -148,9 +148,9 @@ Do **not** try to solve Local Network privacy by editing `TCC.db`; it is the wro
 
 macOS records the decision per user and responsible application (Apple TN3179, *Understanding local network privacy*). A command launched by GhostTools can prompt for **GhostTools** even if its executable is Python. A framework `Python.app` started through Launch Services can instead prompt for **Python**. Rehearse the job's actual launch path. A working `127.0.0.1` HTTP fixture and a socket that merely connects without exchanging data are not evidence of app consent.
 
-1. Cold-boot an owned clone of the prepared snapshot. For a framework app run `scripts/ghostvm_guest_ready.sh --vm <Clone> --python <guest-interpreter> --require-python-local-network`. This launches the selected bundle as the GUI user and checks receipt of its own random datagram (IPv4 multicast, TTL zero, no external peer). It checks a capability, not a private preferences format. A failure can also mean an unavailable multicast interface or locked session.
+1. Cold-boot an owned clone of the prepared snapshot. Run `scripts/ghostvm_guest_ready.sh --vm <Clone> --python /absolute/guest/interpreter --python-network-only`. This launches the selected framework app as the GUI user, checks receipt of its own random datagram (IPv4 multicast, TTL zero, no external peer), and checks for a locked console or blocking alerts. It does not probe CLT, Xcode, Rosetta or GhostTools browser settings. For a developer/UI job use `--python /absolute/guest/interpreter --require-python-local-network` with its developer flags instead. Both profiles require the exact path used in preparation, not a command resolved via `PATH`.
 2. Inspect the actual guest alert. For an intended Python approval, confirm the interpreter, app name and Local Network wording. Do not answer another app's alert, grant all multicast ranges, use root or copy another account's decision. Rerun the check; require both zero exit and the echo acknowledgement. The check is opt-in and does not certify jobs launched under a different principal.
-3. Use a clean candidate without test projects, restore session shares/guards, and create a stopped-state snapshot. Cold-boot the candidate and repeat the same probe and `--require-ghosttools-prompts-clear`. Keep the old snapshot outside discovery during [authorized publication](runtime-compatibility.md#prepared-snapshot-maintenance). A warm success or an Allow entry on disk can fail after reboot, particularly with ad-hoc builds. In that case leave the original intact and record the failed interpreter in inventory; use a cold-verified alternative if the job's OS constraint permits.
+3. Use a clean candidate without test projects, restore session shares/guards, and create a stopped-state snapshot. Cold-boot the candidate and repeat the same `--python-network-only` check; require both the echo and clear console. Keep the old snapshot outside discovery during [authorized publication](runtime-compatibility.md#prepared-snapshot-maintenance). A warm success or an Allow entry on disk can fail after reboot, particularly with ad-hoc builds. In that case leave the original intact and record the failed interpreter in inventory; use a cold-verified alternative if the job's OS constraint permits.
 
 ---
 
@@ -259,20 +259,39 @@ ghostvm-safe-testing/scripts/ghostvm_prepare_xcode_ui_testing.sh \
   --user agent
 ```
 
-### Offline preparation plus priming
+### Check the intended launcher before snapshot creation
 
-Use this only when you intentionally need a prompt that is outside the seeded baseline:
+For a framework Python job that uses Launch Services, prepare the selected `Python.app` on an owned clone as described under [Local Network priming](#prime-the-responsible-python-app). On an **already prepared clone**, skip all four offline seed/tuning steps. The check verifies Python's own multicast echo and the console; it does not need new CIDR exemptions, TCC grants, Safari AppleEvents settings or system preferences:
 
 ```bash
 ghostvm-safe-testing/scripts/ghostvm_prepare_headless_automation.sh \
   --vm <Name> \
-  --base-snapshot clean-state \
-  --snapshot automation-ready   --prime-automation   --prime-local-network
+  --snapshot python-candidate \
+  --skip-local-network --skip-tcc --skip-safari-js-apple-events --skip-automation-tuning \
+  --verify-python-local-network /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14
 ```
 
-The priming step boots the guest, exercises the relevant operation, and expects a human to click through any guest-visible prompt. The resulting state is then captured in the new snapshot.
+Preparation runs the Python/console profile with temporary guards, stops the guest, and restores the clone's network, port forwards, persistent shares and helper defaults **before** creating the candidate. A failed readiness check or failed restoration creates no candidate. A warm pass is not publication evidence: cold-restore the candidate on a separate clone and repeat `--python-network-only` with the same interpreter. Missing CLT is not a Python permission problem. Do not revert an already primed clone to an earlier base during candidate creation.
 
-Do not delete an existing prepared snapshot as a convenience. Use a new snapshot name by default, and use `--replace-snapshot` only when the user explicitly approves deleting and recreating the target snapshot.
+`--prime-local-network` is ambiguous and stops without changing the VM. Choose the Python check above or the GhostTools-shell workflow below. `--prime-automation` is a separate AppleEvents check for System Events.
+
+Python network preparation rejects `--replace-snapshot` before contacting the VM. Use a new candidate name and [publish the cold-verified snapshot with a recoverable backup](runtime-compatibility.md). For non-Python preparation, replacing a snapshot still requires explicit approval.
+
+### Prime a GhostTools-shell job
+
+The recorded `macos-26/automation-ready` shell profile is **failed cold**, not untested: Python.org 3.14.9 returned `Broken pipe` on the multicast echo and macOS named GhostTools in a separate unanswered prompt. For a Launch Services job use `--python /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14 --python-network-only`; do not schedule unattended shell multicast against that result.
+
+On an already prepared, owned clone, explicitly request the historical GhostTools-shell `dns-sd` browse without changing offline preferences:
+
+```bash
+ghostvm-safe-testing/scripts/ghostvm_prepare_headless_automation.sh \
+  --vm <owned-clone> --prime-ghosttools-local-network --keep-running \
+  --skip-local-network --skip-tcc --skip-safari-js-apple-events --skip-automation-tuning
+```
+
+The bounded browse may raise a Local Network prompt attributed to GhostTools. It does not answer it, verify an exchange, or certify Python.app. If approval for this principal is not intended, leave it unanswered. The old spelling prints both launcher choices. The shell trigger cannot use `--snapshot`, `--replace-snapshot` or `--verify-python-local-network`.
+
+For an intentionally primed shell workflow, run the **actual job's data exchange from GhostTools** on this clone. To keep that result, first use the printed guard restore command (including `--stop-vm`), then `vmctl snapshot <owned-clone-bundle> create <new-candidate>`. Cold-test the same exchange on a separate clone of that candidate before any explicitly authorized publication. A completed browse, a timeout, or an empty prompt list is not a functional pass.
 
 ---
 
