@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "validated_on": "2026-11-27",
-  "skill_version": "0.7.2",
+  "skill_version": "0.8.0",
   "host": {
     "macos": "26.7.1",
     "build": "25G241",
@@ -13,7 +13,7 @@
   },
   "host_checks": {
     "command": "python3 tools/check.py",
-    "unit_tests_passed": 105,
+    "unit_tests_passed": 107,
     "unit_tests_failed": 0,
     "shell_syntax": "Every shell helper checked individually",
     "python_syntax": "All Python helpers and the check tool",
@@ -31,6 +31,9 @@
     "changed_cli_help": [
       "ghostvm_guest_os_check.py",
       "ghostvm_guest_ready.sh",
+      "ghostvm_clone_snapshot.sh",
+      "ghostvm_safe_test.sh",
+      "ghostvm_vms.py",
       "ghostvm_guest_privacy_seed.py",
       "verify_against_ghostvm_repo.py"
     ]
@@ -41,6 +44,24 @@
     "before": "Omitting --snapshot stopped the running clone before the revert of missing clean-state failed.",
     "after": "Omitted default, partial name, and missing preparation base were rejected. The same guest process answered four different challenges on one boot; VM settings and snapshot inventory did not change. Unreadable or partial listings were also rejected in mock tests.",
     "accepted": "An explicit python-candidate ran the guarded job; the cold Launch Services Python.app echo passed. Both guards restored the original configuration and all three helper defaults."
+  },
+  "agent_workflow": {
+    "entrypoint_lines_before": 228,
+    "entrypoint_lines_after": 54,
+    "local_inventory_bytes_before": 14199,
+    "local_inventory_bytes_after": 1797,
+    "local_inventory_targets": 4,
+    "runtime": "GhostVM 2.11.0; macOS 26.7.1 (25G241) host; macOS 26.7.2 (25G332) guest; login-shell Python.org 3.14.9",
+    "source_snapshot": "macos-26/automation-ready",
+    "snapshot_clone_seconds": 0.133,
+    "cold_safe_run_seconds": 45.283,
+    "default_readiness_seconds": 5.678,
+    "clt_only_readiness_seconds": 4.399,
+    "xcode_ui_readiness_seconds": 26.685,
+    "readiness_timing": "Same boot, after the safe runner completed. CLT and Rosetta use one completed guest result; the Python result verifies native imports and XML/SQLite.",
+    "safe_run_result": "Read the staged RO input, exported exit 0 to the RW share, and reopened the printed guest workspace in a follow-up exec. Share paths included spaces.",
+    "cleanup": "Stopped and removed the owned clone after guard restore. Source state, snapshot inventory, config checksums, disk metadata, and helper defaults matched before and after.",
+    "limits": "Verified the Xcode UI prerequisite profile, not a new XCTest or Local Network approval."
   },
   "framework_python_local_network": {
     "preparation_boundary": "Candidate only: both argument orders combining Python network preparation with --replace-snapshot stop before vmctl, leaving the target unchanged. A warm echo never authorizes replacement.",

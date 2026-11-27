@@ -19,7 +19,7 @@ Inside the guest:
 ```
 
 - `<share-name>` is the **leaf directory name** of the host path.
-  - Example: host `/Users/me/src/my-repo` → guest `/Volumes/My Shared Files/my-repo`
+  - Example: host `~/src/my-repo` → guest `/Volumes/My Shared Files/my-repo`
 
 You can discover the mountpoint by running in the guest:
 

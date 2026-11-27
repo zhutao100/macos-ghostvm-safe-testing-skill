@@ -4,6 +4,27 @@
 
 Read [Runtime Compatibility](runtime-compatibility.md#transport-checks) before diagnosing v3 failures: both releases can block on large REST output, and v3 can fail after 30 silent seconds despite a longer command deadline. Use `ghostvm_safe_test.sh` for long jobs; it launches briefly and polls an atomic completion artifact. `/health` is host liveness, not successful guest execution.
 
+## Continue a Safe-Test Session
+
+When the runner succeeds with `--keep-running`, take `socket`, `guest_workspace`, and the restore command from its output. Follow-up exec does not change to the copied project automatically:
+
+```bash
+scripts/ghostvm_exec.sh --socket "$socket" --argv /bin/zsh -lc \
+  'cd -- "$1" && pwd' _ "$guest_workspace"
+```
+
+- Keep the source on the RO share and build in the guest workspace. Copy only requested output from the guest to the RW share.
+- Host edits do not update the guest copy. Prefer a fresh safe-test run after restoration. For a new file on a kept-running share, use a new filename and verify its SHA-256 in the guest; replacing a previously opened filename can leave a stale view.
+- If the host tree has mutable caches (`.build`, `.artifacts`, `DerivedData`), stage a stable copy outside the tree and exclude them before the safe run.
+- On completion, run the printed `ghostvm_automation_guard.py restore --state ... --stop-vm` command before reporting or removing the owned clone. Without `--keep-running` the runner restores automatically. An unconfirmed launch or job deadline stops the guest and restores the guard even with `--keep-running`.
+
+To reuse the VM after edits, set `guest_ro` from `ro=` in the exported `stdout.log` and refresh only the printed guest workspace:
+
+```bash
+scripts/ghostvm_exec.sh --socket "$socket" --argv /bin/zsh -lc \
+  'rsync -a --delete "$1/" "$2/" && /bin/chmod -R u+w "$2"' _ "$guest_ro" "$guest_workspace"
+```
+
 ## Symptom
 
 - `vmctl remote --name <Name> health` works.

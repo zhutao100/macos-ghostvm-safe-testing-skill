@@ -88,10 +88,7 @@ If neither is available, run the bootstrap script manually once inside the guest
 Verify the prepared state with:
 
 ```bash
-ghostvm-safe-testing/scripts/ghostvm_guest_ready.sh \
-  --vm <Name> \
-  --require-ghosttools-prompts-clear \
-  --require-xcode-ui-testing
+scripts/ghostvm_guest_ready.sh --bundle "$clone" --xcode-ui-testing
 ```
 
 ### What not to assume
@@ -148,7 +145,7 @@ Do **not** try to solve Local Network privacy by editing `TCC.db`; it is the wro
 
 macOS records the decision per user and responsible application (Apple TN3179, *Understanding local network privacy*). A command launched by GhostTools can prompt for **GhostTools** even if its executable is Python. A framework `Python.app` started through Launch Services can instead prompt for **Python**. Rehearse the job's actual launch path. A working `127.0.0.1` HTTP fixture and a socket that merely connects without exchanging data are not evidence of app consent.
 
-1. Cold-boot an owned clone of the prepared snapshot. Run `scripts/ghostvm_guest_ready.sh --vm <Clone> --python /absolute/guest/interpreter --python-network-only`. This launches the selected framework app as the GUI user, checks receipt of its own random datagram (IPv4 multicast, TTL zero, no external peer), and checks for a locked console or blocking alerts. It does not probe CLT, Xcode, Rosetta or GhostTools browser settings. For a developer/UI job use `--python /absolute/guest/interpreter --require-python-local-network` with its developer flags instead. Both profiles require the exact path used in preparation, not a command resolved via `PATH`.
+1. Cold-boot an owned clone of the prepared snapshot. Run `scripts/ghostvm_guest_ready.sh --bundle "$clone" --python /absolute/guest/interpreter --python-network-only`. This launches the selected framework app as the GUI user, checks receipt of its own random datagram (IPv4 multicast, TTL zero, no external peer), and checks for a locked console or blocking alerts. It does not probe CLT, Xcode, Rosetta or GhostTools browser settings. To check full developer readiness and XCTest in the same run, use `--xcode-ui-testing --require-python-local-network` instead of `--python-network-only`. Both modes require the exact path used in preparation, not a command resolved via `PATH`.
 2. Inspect the actual guest alert. For an intended Python approval, confirm the interpreter, app name and Local Network wording. Do not answer another app's alert, grant all multicast ranges, use root or copy another account's decision. Rerun the check; require both zero exit and the echo acknowledgement. The check is opt-in and does not certify jobs launched under a different principal.
 3. Use a clean candidate without test projects, restore session shares/guards, and create a stopped-state snapshot. Cold-boot the candidate and repeat the same `--python-network-only` check; require both the echo and clear console. Keep the old snapshot outside discovery during [authorized publication](runtime-compatibility.md#prepared-snapshot-maintenance). A warm success or an Allow entry on disk can fail after reboot, particularly with ad-hoc builds. In that case leave the original intact and record the failed interpreter in inventory; use a cold-verified alternative if the job's OS constraint permits.
 
@@ -271,7 +268,7 @@ ghostvm-safe-testing/scripts/ghostvm_prepare_headless_automation.sh \
   --verify-python-local-network /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14
 ```
 
-Preparation checks Python and the console with temporary guards, stops the guest, and restores its network, port forwards, persistent shares and helper defaults **before** creating the candidate. Failed readiness or restoration creates no candidate. For cold verification, [clone the candidate](runtime-compatibility.md#clone-a-prepared-snapshot) with `snapshot=python-candidate`. Start that separate clone with its actual `clone_snapshot` and `--keep-running`, then repeat `--python-network-only` with the same interpreter. A warm pass is not publication evidence. Missing CLT is not a Python permission problem. Do not revert a primed clone to an earlier base during candidate creation.
+Preparation checks Python and the console with temporary guards, stops the guest, and restores its network, port forwards, persistent shares and helper defaults **before** creating the candidate. Failed readiness or restoration creates no candidate. For cold verification, [clone the candidate](runtime-compatibility.md#clone-a-prepared-snapshot) with `snapshot=python-candidate`. Start that separate clone with that snapshot name and `--keep-running`, then repeat `--python-network-only` with the same interpreter. A warm pass is not publication evidence. Missing CLT is not a Python permission problem. Do not revert a primed clone to an earlier base during candidate creation.
 
 `--prime-local-network` is ambiguous and stops without changing the VM. Choose the Python check above or the GhostTools-shell workflow below. `--prime-automation` is a separate AppleEvents check for System Events.
 

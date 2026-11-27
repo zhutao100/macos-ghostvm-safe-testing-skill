@@ -191,11 +191,12 @@ fi
 RO_NAME="$(basename "$RO_ABS")"
 RW_NAME="$(basename "$RW_ABS")"
 if [[ "$RO_NAME" == "$RW_NAME" ]]; then
-    action_required "--ro and --rw must have different leaf directory names (GhostVM uses the leaf name as the share name).\nExample:\n  --ro /Users/me/src/my-repo\n  --rw /Users/me/.ghostvm-artifacts"
+    action_required "--ro and --rw must have different leaf directory names (GhostVM uses the leaf name as the share name).\nExample:\n  --ro ~/src/my-repo\n  --rw ~/.ghostvm-artifacts"
 fi
 
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$-$RANDOM"
 HOST_RUN_DIR="$RW_ABS/ghostvm-runs/$VM_NAME/$RUN_ID"
+GUEST_WORK_BASE="/Users/Shared/ghostvm-safe-testing/$RUN_ID"
 mkdir -p "$HOST_RUN_DIR"
 printf '%s' "$CMD_STR" >"$HOST_RUN_DIR/cmd.txt"
 AUTOMATION_STATE="$HOST_RUN_DIR/automation_state.json"
@@ -227,7 +228,7 @@ restore_automation_state() {
 print_restore_command() {
     say "[runner] automation state remains active: $AUTOMATION_STATE"
     say "[runner] finish/restore command:"
-    say "  python3 $GUARD_PY restore --state $AUTOMATION_STATE --stop-vm"
+    printf '  python3 %q restore --state %q --stop-vm\n' "$GUARD_PY" "$AUTOMATION_STATE" >&2
 }
 
 cleanup() {
@@ -504,7 +505,7 @@ SHARE_ROOT="\${MOUNT_LINE#* on }"
 SHARE_ROOT="\${SHARE_ROOT%% \\(*}"
 RO_VOL="\$SHARE_ROOT/$RO_NAME"
 RW_VOL="\$SHARE_ROOT/$RW_NAME"
-WORK_BASE="/Users/Shared/ghostvm-safe-testing/$RUN_ID"
+WORK_BASE="$GUEST_WORK_BASE"
 INPUT_DIR="\$WORK_BASE/input"
 CMD_FILE="\$RUN_DIR/cmd.txt"
 CMD="\$(/bin/cat "\$CMD_FILE")"
@@ -610,6 +611,7 @@ if [[ $KEEP_RUNNING -eq 1 ]]; then
     STARTED_BY_RUNNER=0
     trap - EXIT
     say "[runner] --keep-running set; leaving VM running"
+    say "[runner] guest workspace=$GUEST_WORK_BASE/input"
     print_restore_command
     exit 0
 fi

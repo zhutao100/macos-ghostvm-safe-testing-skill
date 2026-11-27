@@ -1,5 +1,13 @@
 # Runtime Compatibility
 
+## Maintain the Local Inventory
+
+Use [the template](../config/local-vms.example.json) for `config/local-vms.json`. Each record needs a unique `name`, the source `bundle_path` (absolute or `~/`), and the exact `snapshot`. Add only known selection facts: `macos`/`build`, `guest_user`/`guest_uid`, an alternate `ghostvm_app`, `disk_format`, `xcode`/`xcode_ui`, and `python`/`python_path`.
+
+- `xcode_ui`: use `passed` only after cold prompt readiness and a real XCTest pass. Use `blocked` for a known failure or `untested` otherwise.
+- `python_app_network` and `ghosttools_shell_network`: record results for the exact `python_path` separately. Only `passed_cold` certifies that launcher for unattended work.
+- To migrate an older inventory, flatten only these selection facts into the template. Preserve evidence outside the inventory. Do not store credentials.
+
 ## Select A Release
 
 Keep the global CLI unchanged. Install a non-symlink wrapper into an owned directory and prepend it only for the selected session:
@@ -9,30 +17,24 @@ runtime_bin="$(mktemp -d)"
 scripts/install_vmctl_wrapper.sh \
   --ghostvm-app /Applications/GhostVM-v3.app \
   --dest "$runtime_bin"
-PATH="$runtime_bin:$PATH" scripts/ghostvm_doctor.sh --vm "$clone" --snapshot "$clone_snapshot"
+export PATH="$runtime_bin:$PATH"
 ```
 
-Use the same `PATH` for preparation, safe runs, and guard restoration. Remove the owned wrapper directory after stopping the VM and restoring state. Per-bundle helper copies are refreshed by normal CLI start; an existing `Helper/` directory does not prove which release will execute.
+Use that `PATH` for cloning, preparation, safe runs, and guard restoration. In independent shell invocations, prefix each command with `PATH="$runtime_bin:$PATH"` instead. Remove the owned wrapper directory after stopping the VM and restoring state. Per-bundle helper copies are refreshed by normal CLI start; an existing `Helper/` directory does not prove which release will execute.
 
 Keep GhostTools paired with the intended release. Basic REST exec may work across versions without proving event delivery, port forwarding, file streaming, or WebSocket shell compatibility. Verify the guest application's actual bundle version after every replacement or snapshot revert.
 
 ## Clone A Prepared Snapshot
 
-Copy the selected snapshot, not a user's current disk or saved memory. Set `vm` and `snapshot` to the source VM and its prepared snapshot, and `clone` to a unique name in the same APFS library:
+Copy the selected snapshot, not a user's current disk or saved memory. Set `source_bundle` to the bundle path from `scripts/ghostvm_vms.py <name>` and `snapshot` to its prepared snapshot:
 
 ```bash
-source="$HOME/VMs/$vm.GhostVM/Snapshots/$snapshot"
-disposable="$HOME/VMs/$clone.GhostVM"
-clone_snapshot="$snapshot"
-test ! -e "$disposable" &&
-  cp -cR "$source" "$disposable" &&
-  vmctl discard-suspend "$disposable" &&
-  vmctl snapshot "$disposable" create "$clone_snapshot"
+clone=$(scripts/ghostvm_clone_snapshot.sh "$source_bundle" "$snapshot")
 ```
 
-`clone_snapshot` names a snapshot **inside the new bundle**. The example preserves the source name (including `python-candidate`); if you choose a different clone-local name at creation, use that name for every clone revert, doctor and safe run. For an existing clone, read it from `vmctl snapshot "$disposable" list`. Start an owned stopped clone with `scripts/ghostvm_safe_test.sh --vm "$clone" --snapshot "$clone_snapshot" --ro "$input" --rw "$artifacts" --keep-running --cmd ':'` before invoking guest readiness. A runtime doctor stops a VM it started; it is not a session launcher. Restore the emitted `automation_state.json` with `--stop-vm` when finished.
+The helper preflights the selected config with `ghostvm_doctor.sh --no-start`, copies the checkpoint into a uniquely named bundle beside the source with `cp -cR`, clears that copy's suspended state, then creates a clone-local snapshot under the same name. For an older clone, read its actual clone-local name with `vmctl snapshot "$clone" list`. Always pass the name on that bundle to reverts and the safe runner.
 
-Snapshot revert also clears the suspended flag, but a snapshot directory copied directly into a bundle may still carry it. Normal start provisions the clone's helper. Do not start the copied hardware identity concurrently with its source; use the release's identity-regenerating clone operation for a separately provisioned long-lived VM.
+The source can be stopped or suspended, but do not run the copied hardware identity concurrently with it. Use the release's identity-regenerating clone operation for a separately provisioned long-lived VM. Start the disposable clone through the safe runner with `--keep-running --cmd ':'` before invoking guest readiness. A runtime doctor stops a clone it started; it is not a session launcher. [Restore the guard](remote-exec.md#continue-a-safe-test-session) before removing a task-owned clone.
 
 Keep the disposable bundle in the VM library listed by `vmctl list`; only the input and artifact shares belong in a scratch directory. Some releases can start an out-of-library bundle and report it running via `vmctl status`, yet `vmctl socket` returns `VM not found` and the safe runner cannot discover the helper. Stop that clone and prepare a uniquely named clone in the library before retrying. Do not guess a socket from the basename: it does not identify the bundle.
 

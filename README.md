@@ -15,7 +15,7 @@ It also includes a **disposable-VM preparation path** for guest automation that 
 
 macOS 27 preparation supports UID-selected protected TCC stores. With multiple GhostVM releases, pin the runtime without replacing the global CLI and treat disk-format, saved-memory, and guest-agent compatibility separately. See [Runtime Compatibility](ghostvm-safe-testing/references/runtime-compatibility.md) for verified boundaries and v3 beta transport workarounds.
 
-Cold guest login can outlast host `/health`. Doctor, preparation, and safe runs allow 120 seconds for successful guest exec, configurable with `GHOSTVM_READY_TIMEOUT`; this is separate from the guest job deadline. For Python jobs, run `ghostvm_guest_ready.sh --vm <Disposable> --require-python 3.13` and select `--python <guest-executable>` when necessary. Version output alone does not certify native stdlib dependencies.
+Cold guest login can outlast host `/health`. Doctor, preparation, and safe runs allow 120 seconds for successful guest exec, configurable with `GHOSTVM_READY_TIMEOUT`; this is separate from the guest job deadline. Developer readiness checks CLT and functional guest `python3` by default. Use a [Python override](ghostvm-safe-testing/references/macos-dev-testing-ready.md#guest-python) when the workload selects another interpreter or needs a minimum version.
 
 For in-place guest updates, follow [Guest OS Upgrades](ghostvm-safe-testing/references/guest-os-upgrades.md). Upgrade a clone inside the guest, not through host IPSW restore, and verify its restarted OS/build and usable RAM with `ghostvm_guest_os_check.py` before replacing a prepared snapshot. The ordinary reverting safe-test loop is for post-upgrade verification, not the upgrade itself.
 
@@ -27,8 +27,9 @@ For explicitly authorized replacement of entire original VMs without backups, fo
   - `SKILL.md` — the agent-facing entrypoint
   - `config/` — skill-local configuration files
     - `local-vms.example.json` — tracked template for a machine-local VM inventory
-    - `local-vms.json` — git-ignored local VM inventory for agents to consult before asking for paths/snapshots
+    - `local-vms.json` — git-ignored list of prepared targets, queried with `ghostvm_vms.py`
   - `scripts/` — ready-to-run helpers
+    - `ghostvm_vms.py` and `ghostvm_clone_snapshot.sh` — select a prepared target and create a disposable clone
     - `install_vmctl_wrapper.sh` — put a `vmctl` wrapper on your `PATH` (recommended)
     - `ghostvm_doctor.sh` — sanity checks + actionable diagnostics
     - `ghostvm_guest_os_check.py` — verify guest OS/build and usable RAM against configured memory
@@ -59,13 +60,14 @@ Then restart your agent tool (or reload skills) so it detects:
 
 ## Local VM inventory
 
-For repeat agent sessions, create a machine-local inventory:
+Create `ghostvm-safe-testing/config/local-vms.json` from [the template](ghostvm-safe-testing/config/local-vms.example.json) in the installed skill. Query it without loading the whole file:
 
 ```bash
-cp ghostvm-safe-testing/config/local-vms.example.json ghostvm-safe-testing/config/local-vms.json
+ghostvm-safe-testing/scripts/ghostvm_vms.py
+ghostvm-safe-testing/scripts/ghostvm_vms.py macos-26
 ```
 
-Keep `ghostvm-safe-testing/config/local-vms.json` updated with VM bundle paths, prepared snapshot names, guest accounts, and tool paths. The file is git ignored and lives under the installed skill directory so agents can consult the same local disposable-guest details after installing only `ghostvm-safe-testing/`.
+[Inventory fields and migration](ghostvm-safe-testing/references/runtime-compatibility.md#maintain-the-local-inventory) describe what to keep. Store detailed results in [validation.json](validation.json) or local run artifacts, not the inventory.
 
 ## Human prerequisites (cannot be fully automated)
 
@@ -153,16 +155,13 @@ $HOME/.ghostvm-artifacts (RW)
 
 ## Optional: verify a fresh guest is dev-ready
 
-If your VM guest is a fresh macOS install, run:
+On a running disposable clone:
 
 ```bash
-ghostvm-safe-testing/scripts/ghostvm_guest_ready.sh --vm <Name>
+ghostvm-safe-testing/scripts/ghostvm_guest_ready.sh --bundle "$clone"
 
 # for snapshots intended to run Xcode/XCTest macOS UI tests
-ghostvm-safe-testing/scripts/ghostvm_guest_ready.sh \
-  --vm <Name> \
-  --require-ghosttools-prompts-clear \
-  --require-xcode-ui-testing
+ghostvm-safe-testing/scripts/ghostvm_guest_ready.sh --bundle "$clone" --xcode-ui-testing
 ```
 
 See: `ghostvm-safe-testing/references/macos-dev-testing-ready.md`
@@ -281,18 +280,16 @@ For an explicitly interactive **GhostTools-shell** job, migrate `--prime-local-n
 
 ## First agent-driven run
 
-From the repo root, set `vm` and `snapshot` from the source inventory; never start or revert the source. Use `clone` and `clone_snapshot` from the [clone recipe](ghostvm-safe-testing/references/runtime-compatibility.md#clone-a-prepared-snapshot). For a preexisting clone, select the actual name from `vmctl snapshot "$HOME/VMs/$clone.GhostVM" list`.
+From the repo root, set `source_bundle` and `snapshot` from `ghostvm_vms.py <target>`; never start or revert the source. Follow [runtime selection](ghostvm-safe-testing/references/runtime-compatibility.md#select-a-release) if the target uses a different GhostVM release.
 
 ```bash
-ghostvm-safe-testing/scripts/ghostvm_doctor.sh --vm "$vm" --snapshot "$snapshot" --no-start
+clone=$(ghostvm-safe-testing/scripts/ghostvm_clone_snapshot.sh "$source_bundle" "$snapshot")
 
 ghostvm-safe-testing/scripts/ghostvm_safe_test.sh \
-  --vm "$clone" \
-  --snapshot "$clone_snapshot" \
+  --bundle "$clone" \
+  --snapshot "$snapshot" \
   --ro "$HOME/src/my-repo" \
   --rw "$HOME/.ghostvm-artifacts" \
-  --timeout 3600 \
-  --keep-running \
   --cmd 'swift test'
 ```
 

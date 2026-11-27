@@ -53,13 +53,15 @@ guest_capture() {
                     self.assertIn("developer mode is unknown", proc.stdout)
                     self.assertNotIn("-enable", proc.stdout)
 
-    def test_guest_ready_help_includes_ghosttools_prompt_check(self) -> None:
+    def test_guest_ready_help_includes_default_python_and_xcode_profile(self) -> None:
         proc = subprocess.run(
             ["bash", str(GUEST_READY_SH), "--help"],
             capture_output=True,
             text=True,
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertIn("functional Python 3", proc.stdout)
+        self.assertIn("--xcode-ui-testing", proc.stdout)
         self.assertIn("--require-ghosttools-prompts-clear", proc.stdout)
 
     def test_missing_socket_recovers_only_a_stopped_clone_using_its_own_snapshot(self) -> None:

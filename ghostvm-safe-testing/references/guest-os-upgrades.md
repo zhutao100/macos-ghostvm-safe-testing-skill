@@ -77,7 +77,7 @@ python3 scripts/ghostvm_guest_os_check.py \
   --expect-version <version> --expect-build <build>
 scripts/ghostvm_guest_ready.sh \
   --vm <OwnedClone> --require-python 3.13 \
-  --require-ghosttools-prompts-clear --require-xcode-ui-testing
+  --xcode-ui-testing
 ```
 
 - Require the target guest version/build after restart and again on a cold boot. Reject low usable RAM even when the desktop and target OS appear correct.

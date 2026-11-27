@@ -11,6 +11,14 @@ It is written for:
 
 Where possible, prefer baking these steps into a **golden snapshot** (e.g. `clean-state`) so every agent run starts from a known-good baseline.
 
+## Check a Running Clone
+
+```bash
+scripts/ghostvm_guest_ready.sh --bundle "$clone"
+```
+
+This requires working guest execution, Command Line Tools, and functional login-shell `python3`. Rosetta is reported on arm64; require it only for Intel binaries. Use `--skip-python` on an intentionally CLT-only guest. These checks do not provision tools, change settings, or run GUI probes.
+
 ---
 
 ## 1) Baseline OS hygiene
@@ -86,13 +94,12 @@ For macOS 27 selected accounts, also pass `--user-uid <uid>` using `id -u` from 
 Then verify:
 
 ```bash
-ghostvm-safe-testing/scripts/ghostvm_guest_ready.sh \
-  --vm <Name> \
-  --require-ghosttools-prompts-clear \
-  --require-xcode-ui-testing
+scripts/ghostvm_guest_ready.sh --bundle "$clone" --xcode-ui-testing
 ```
 
-`--require-ghosttools-prompts-clear` checks GhostTools installation, LaunchAgent/auto-start, auto-update, native `http`/`https` application handlers, CoreServicesUIAgent and UserNotificationCenter windows, and a running Setup Assistant. Hidden onboarding can have no windows while still blocking normal LaunchAgents. Default-browser registration can enqueue multiple dialogs even when both handler lookups already report GhostTools; identity-regenerated clones can also surface guest account alerts. Clear them inside the owned guest, then verify a real XCTest launch and interaction before snapshotting. Run GhostTools once to answer the notification permission prompt on fresh guests.
+The profile adds both the GhostTools/console and Xcode checks. These require an unlocked console, no blocking alerts or Setup Assistant, GhostTools installation and setup (including `http`/`https` handlers), usable Xcode, Automation Mode without authentication, and developer mode. Hidden onboarding can block LaunchAgents without a visible window. Clear only the intended setup inside the owned guest, then verify a real XCTest launch and interaction. Recheck the console after a long build if needed.
+
+Use `--require-ghosttools-prompts-clear` or `--require-xcode-ui-testing` only when intentionally checking just one add-on. For Python.app networking plus XCTest, add `--require-python-local-network --python /absolute/guest/interpreter` to the combined profile. [Cold verification by launcher](headless-automation-gating.md#prime-the-responsible-python-app) is separate from the stdlib check.
 
 ### Rosetta 2 (optional)
 
@@ -110,15 +117,14 @@ Rosetta is only needed if you plan to run Intel-only tools/binaries.
 
 ### Guest Python
 
-Provision Python only when the intended workload requires it. Check the actual job interpreter, not an inventory capability label or a successful `python3 --version`:
+The default check exercises native imports and XML/SQLite operations, not just `python3 --version`. If the workload selects a different interpreter or has a minimum version, specify it:
 
 ```bash
-scripts/ghostvm_guest_ready.sh --vm <Disposable> --require-python 3.13
-# Or select a known versioned executable explicitly.
-scripts/ghostvm_guest_ready.sh --vm <Disposable> --require-python 3.13 \
-  --python /opt/homebrew/bin/python3.14
+scripts/ghostvm_guest_ready.sh --bundle "$clone" \
+  --python /opt/homebrew/bin/python3.14 --require-python 3.13
 ```
 
+- Require a zero exit and completed guest result. A lost transport reply alone says nothing about the interpreter.
 - Xcode's `/usr/bin/python3` can resolve to Python 3.9 even when Homebrew Python 3.14 is installed.
 - Homebrew's versioned formula puts generic `python3` links in `$(brew --prefix python@3.14)/libexec/bin`. Add that directory to the automation user's login PATH when generic commands should select it; check both `/bin/zsh -lc` and `/bin/bash -lc`. Keep explicit executable paths for non-shell Host API calls.
 - Native stdlib extensions must load too. In the evaluated macOS 26.2 snapshot, Python 3.14.4 printed its version but `plistlib` failed because `pyexpat` required an unavailable system expat symbol. Homebrew documents that these Tahoe bottles require macOS 26.3 or later: [upstream explanation](https://github.com/Homebrew/homebrew-core/issues/277330). Use a supported OS patch or a compatible interpreter distribution; do not make global `DYLD_LIBRARY_PATH` changes or patch packaged binaries merely to hide a baseline mismatch.

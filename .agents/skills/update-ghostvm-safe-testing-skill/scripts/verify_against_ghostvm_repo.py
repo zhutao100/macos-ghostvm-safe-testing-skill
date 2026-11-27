@@ -168,18 +168,20 @@ def _run_checks(*, ghostvm_repo: Path, skill_repo_root: Path) -> list[CheckResul
         )
 
     # ---- Skill repo conformance checks ----
-    skill_md = skill_repo_root / "ghostvm-safe-testing" / "SKILL.md"
-    safe_test_sh = skill_repo_root / "ghostvm-safe-testing" / "scripts" / "ghostvm_safe_test.sh"
+    skill = skill_repo_root / "ghostvm-safe-testing"
+    skill_md = skill / "SKILL.md"
+    notes_md = skill / "references" / "ghostvm_notes.md"
+    safe_test_sh = skill / "scripts" / "ghostvm_safe_test.sh"
 
     if skill_md.is_file():
-        ok = "Snapshots include `config.json`" in _read_text(skill_md)
+        ok = notes_md.is_file() and "and include `config.json`" in _read_text(notes_md)
         add(
             id="skill.notes_snapshots_include_config",
             ok=ok,
             detail=(
                 "Skill documents that snapshots include config.json"
                 if ok
-                else "expected ghostvm-safe-testing/SKILL.md to mention that snapshots include config.json"
+                else "expected references/ghostvm_notes.md to explain that snapshots include config.json"
             ),
         )
     else:

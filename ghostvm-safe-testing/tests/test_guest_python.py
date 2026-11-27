@@ -56,7 +56,7 @@ class TestPythonSnapshotGate(unittest.TestCase):
                     )
                     self.assertIn("--python /absolute/guest/interpreter", proc.stderr)
 
-    def test_python_console_gate_is_independent_of_developer_tools(self) -> None:
+    def test_readiness_profiles_run_only_their_checks_and_require_completed_results(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             bundle = root / "Guest.GhostVM"
@@ -73,22 +73,26 @@ import os,sys
 name,args=Path(sys.argv[0]).name,sys.argv[1:]
 root=Path(os.environ['FAKE_GUEST'])
 if name=='vmctl' and args[0]=='socket': print('fixture.sock')
-elif name=='ghostvm_remote_exec.py': print('x86_64')
 elif name=='uuidgen': print('test-job')
 elif name=='ghostvm_exec.sh':
     cmd=args[args.index('--argv')+1]
     if cmd=='/bin/zsh':
         real=args[args.index('_')+2:]
-        if real[0]=='/usr/bin/xcode-select': kind='clt'; msg='no developer tools'
+        if real[0]=='/bin/sh': kind='clt'; msg='/Applications/Xcode.app/Contents/Developer\\nRosetta=absent'
+        elif real[0] in ('python3','/fixture/python') and 'Native stdlib imports' in real[2]:
+            kind='python'; msg=f'{real[0]} {real[3]} Native stdlib imports and XML/SQLite operations OK'
         elif real[0]=='/fixture/python': kind='echo'; msg='Python.app Local Network echo OK'
         elif real[0]=='/bin/zsh': kind='console'; msg='Guest console checks complete'
+        elif real[0]=='/usr/bin/xcodebuild': kind='xcode'; msg='Xcode 26.4\\nBuild version 17E'
+        elif real[0]=='/usr/bin/automationmodetool': kind='automation'; msg='DOES NOT REQUIRE'
+        elif real[0]=='/usr/sbin/DevToolsSecurity': kind='devtools'; msg='Developer mode is currently enabled.'
         else: raise ValueError(real)
         with (root/'calls').open('a') as log: print(kind,file=log)
-        bad=kind in ('clt',os.environ.get('FAIL_GATE'))
+        bad=kind==os.environ.get('FAIL_GATE')
         (root/'report').write_text((kind+' failed' if bad else msg)+'\\nGUEST_EXIT='+str(int(bad)))
     elif cmd=='/bin/sh': print((root/'report').read_text())
 """
-            for name in ("vmctl", "ghostvm_remote_exec.py", "ghostvm_exec.sh", "uuidgen"):
+            for name in ("vmctl", "ghostvm_exec.sh", "uuidgen"):
                 tool = root / name
                 tool.write_text(mock)
                 tool.chmod(0o755)
@@ -102,8 +106,6 @@ elif name=='ghostvm_exec.sh':
                         str(script),
                         "--bundle",
                         str(bundle),
-                        "--python",
-                        "/fixture/python",
                         *args,
                     ],
                     env=env | {"FAIL_GATE": failure},
@@ -113,16 +115,43 @@ elif name=='ghostvm_exec.sh':
                 )
                 return proc, (root / "calls").read_text().splitlines()
 
+            default, calls = run()
+            self.assertEqual(default.returncode, 0, default.stderr)
+            self.assertEqual(calls, ["python", "clt"])
+            self.assertIn("python3 3.0 Native stdlib imports", default.stderr)
+            self.assertIn("[OPTIONAL] Rosetta not detected", default.stderr)
+
+            bad_python, _ = run(failure="python")
+            self.assertEqual(bad_python.returncode, 1, bad_python.stderr)
+
+            no_python, calls = run("--skip-python", failure="python")
+            self.assertEqual(no_python.returncode, 0, no_python.stderr)
+            self.assertEqual(calls, ["clt"])
+
+            rosetta, _ = run("--skip-python", "--require-rosetta")
+            self.assertEqual(rosetta.returncode, 1, rosetta.stderr)
+            self.assertIn("Rosetta missing (required)", rosetta.stderr)
+
+            xcode, calls = run("--xcode-ui-testing", failure="console")
+            self.assertEqual(xcode.returncode, 1, xcode.stderr)
+            self.assertEqual(calls, ["python", "clt", "console", "xcode", "automation", "devtools"])
+            self.assertIn("Requested console or system-alert checks did not pass", xcode.stderr)
+
+            python = ("--python", "/fixture/python")
             full, calls = run(
-                "--require-python-local-network", "--require-ghosttools-prompts-clear"
+                *python,
+                "--require-python-local-network",
+                "--require-ghosttools-prompts-clear",
+                failure="clt",
             )
             self.assertNotEqual(full.returncode, 0)
             self.assertIn("Xcode Command Line Tools could not be verified", full.stderr)
             self.assertIn("Python.app Local Network echo OK", full.stderr)
             self.assertIn("Guest console checks complete", full.stderr)
-            self.assertIn("clt", calls)
+            self.assertEqual(calls, ["python", "clt", "echo", "console"])
+            self.assertIn("/fixture/python 3.0 Native stdlib imports", full.stderr)
             for failed in ("", "echo", "console"):
-                proc, calls = run("--python-network-only", failure=failed)
+                proc, calls = run(*python, "--python-network-only", failure=failed)
                 self.assertEqual(proc.returncode, int(bool(failed)), proc.stderr)
                 self.assertEqual(calls, ["echo", "console"])
 
@@ -165,11 +194,15 @@ class TestGuestPython(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("pyexpat", proc.stderr)
 
-    def test_python_check_uses_argument_array(self) -> None:
-        text = SCRIPT.read_text()
-        self.assertIn(
-            'guest_capture 120 "$GUEST_PYTHON" -c "$python_check" "$REQUIRE_PYTHON"', text
+    def test_skip_python_rejects_an_explicit_requirement(self) -> None:
+        proc = subprocess.run(
+            ["/bin/bash", SCRIPT, "--skip-python", "--require-python", "3.13"],
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("--skip-python cannot be combined", proc.stderr)
 
     def capture_function(self) -> str:
         text = SCRIPT.read_text()
@@ -179,7 +212,7 @@ class TestGuestPython(unittest.TestCase):
     def stdlib_result_check(self) -> str:
         text = SCRIPT.read_text()
         start = text.index("    python_status=0")
-        return text[start : text.index("\nfi\n\n# Xcode CLT", start)]
+        return text[start : text.index("\nfi\n", start)]
 
     def test_python_requires_success_and_functional_acknowledgement(self) -> None:
         harness = (
@@ -256,7 +289,7 @@ check_ok() { echo "$*"; }; check_warn() { exit 1; }; say() { :; }
     def test_local_network_requires_opt_in_guest_success_and_echo(self) -> None:
         text = SCRIPT.read_text()
         start = text.index("if [[ $REQUIRE_PYTHON_LOCAL_NETWORK -eq 1 ]]; then")
-        end = text.index("\n# Rosetta", start)
+        end = text.index("\nif [[ $REQUIRE_GHOSTTOOLS_PROMPTS_CLEAR", start)
         harness = """
 set -eu
 EXEC_SH=fake_exec; sock_path=unused; GUEST_PYTHON=selected; missing=0

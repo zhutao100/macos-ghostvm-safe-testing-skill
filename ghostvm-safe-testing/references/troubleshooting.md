@@ -170,7 +170,7 @@ ghostvm-safe-testing/scripts/ghostvm_prepare_headless_automation.sh \
 
 ### A previously working Accessibility tree disappears
 
-Readiness is a point-in-time check, not a guarantee that the console stays unlocked. If an unattended UI run starts returning empty or incomplete trees, preserve its evidence and repeat `ghostvm_guest_ready.sh --vm <clone> --require-ghosttools-prompts-clear --require-xcode-ui-testing`. For Python network jobs also pass the original absolute `--python` path and `--require-python-local-network`: the Python.app echo can pass while the console is locked and no permission alert is present.
+Readiness is a point-in-time check, not a guarantee that the console stays unlocked. If an unattended UI run starts returning empty or incomplete trees, preserve its evidence and repeat `ghostvm_guest_ready.sh --bundle "$clone" --xcode-ui-testing`. For Python network jobs also pass the original absolute `--python` path and `--require-python-local-network`: the Python.app echo can pass while the console is locked and no permission alert is present.
 
 On an owned clone configured for unattended login, stop the failed UI job and cold-start the **current clone disk** under its existing guard; reverting the prepared snapshot would discard guest-local builds. Wait for guest exec and shares, confirm an unlocked console, then repeat the failed check with the same inputs. Without an unlocked session, report the missing UI evidence. Do not change a grant or replace a snapshot to resolve a locked console.
 
@@ -226,10 +226,7 @@ ghostvm-safe-testing/scripts/ghostvm_prepare_xcode_ui_testing.sh \
 Verify readiness with:
 
 ```bash
-ghostvm-safe-testing/scripts/ghostvm_guest_ready.sh \
-  --vm <Name> \
-  --require-ghosttools-prompts-clear \
-  --require-xcode-ui-testing
+scripts/ghostvm_guest_ready.sh --bundle "$clone" --xcode-ui-testing
 ```
 
 ## Host API / GhostTools issues

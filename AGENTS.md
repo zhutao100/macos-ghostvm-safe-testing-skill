@@ -10,8 +10,9 @@ Everything else exists to support that skill (scripts, assets, references).
 
 - `ghostvm-safe-testing/SKILL.md` — primary entrypoint (keep it concise; progressive disclosure)
 - `ghostvm-safe-testing/scripts/` — executable helpers used by agents
+  - `ghostvm_vms.py` / `ghostvm_clone_snapshot.sh` — compact target lookup and source-preserving clone creation
   - `ghostvm_doctor.sh` — host + VM sanity checks
-  - `ghostvm_guest_ready.sh` — full developer readiness (CLT, optional Python, Rosetta, GhostTools and Xcode UI testing); `--python-network-only` checks the selected Python.app echo and console independently of developer tools
+  - `ghostvm_guest_ready.sh` — CLT and functional Python by default, Xcode/UI and Python.app networking as separate profiles
   - `ghostvm_guest_os_check.py` — read-only guest OS/build and usable-memory verification against the configured allocation
   - `ghostvm_guest_privacy_seed.py` — offline guest-disk seeding for Local Network defaults, Safari JavaScript-from-Apple-Events preference, baseline TCC rows, and Xcode UI-testing TCC candidates
   - `ghostvm_guest_tune_automation.py` — offline vanilla macOS tuning for disposable automation snapshots (updates, lock timing, Time Machine, Spotlight)
@@ -23,7 +24,7 @@ Everything else exists to support that skill (scripts, assets, references).
 - `ghostvm-safe-testing/assets/` — copy-ready templates for per-project configuration
 - `ghostvm-safe-testing/config/` — skill-local config templates and git-ignored machine-local VM inventory
   - `local-vms.example.json` — tracked machine-local VM resource template
-  - `local-vms.json` — git-ignored local VM resource inventory; consult and update before asking users for VM paths/snapshots
+  - `local-vms.json` — git-ignored prepared-target inventory; query with `ghostvm_vms.py` before asking for VM paths/snapshots
 - `ghostvm-safe-testing/references/` — deeper docs for edge cases / troubleshooting
   - `headless-automation-gating.md` — rationale + operational patterns for TCC and Local Network gating
   - `macos-dev-testing-ready.md` — fresh macOS readiness checklist
@@ -35,8 +36,9 @@ Everything else exists to support that skill (scripts, assets, references).
 ## Working conventions for edits
 
 1. **Keep `SKILL.md` focused**
-   - Aim for <500 lines.
-   - Put deep troubleshooting and rationale in `references/` and link from `SKILL.md`.
+   - Aim for about 60 lines: default commands, VM state boundaries, and links to conditional workflows.
+   - Keep optional flags, troubleshooting, and rationale in `references/` or CLI help.
+   - Inventory holds current target selection facts only; keep detailed outcomes in `validation.json`, not inventory. Never store passwords.
 
 2. **Prefer scripts over brittle prompt instructions** when determinism matters
    - For VM state transitions, snapshot operations, disk-image edits, or `config.json` mutation, prefer updating scripts.
@@ -61,7 +63,6 @@ Everything else exists to support that skill (scripts, assets, references).
    - GhostVM installed
    - `vmctl` on PATH; test preparation's default argv with `/bin/bash` (stock macOS 3.2) and a mock `vmctl`, not only Homebrew Bash
    - prepared VM with GhostTools running
-   - local VM resources may be documented in `ghostvm-safe-testing/config/local-vms.json`
    - for macOS 27 protected TCC stores, select the guest UID with `--user-uid`; read `ghostvm-safe-testing/references/runtime-compatibility.md` before changing discovery or cross-version behavior
    - host `/health` is not guest readiness; require a parsed successful guest `exitCode`
    - pin v2/v3 selection with a private wrapper directory on `PATH`, not a global CLI replacement
@@ -98,34 +99,7 @@ For explicitly authorized whole-VM replacement without backups, use `ghostvm-saf
 
 ### Runtime checks (requires GhostVM)
 
-```bash
-# Select the source VM and snapshot from the inventory; do not boot the source.
-ghostvm-safe-testing/scripts/ghostvm_doctor.sh --vm "$vm" --snapshot "$snapshot" --no-start
-# Use the snapshot created on the owned clone. The runtime doctor stops a clone it starts.
-ghostvm-safe-testing/scripts/ghostvm_doctor.sh --vm "$clone" --snapshot "$clone_snapshot"
-
-# dry-run config write
-mkdir -p /tmp/ghostvm-ro-dry-run /tmp/ghostvm-rw-dry-run
-ghostvm-safe-testing/scripts/ghostvm_configure_shares.py \
-  --vm "$clone" \
-  --ro /tmp/ghostvm-ro-dry-run \
-  --rw /tmp/ghostvm-rw-dry-run \
-  --dry-run
-
-# build a prepared automation snapshot
-ghostvm-safe-testing/scripts/ghostvm_prepare_headless_automation.sh \
-  --vm "$clone" \
-  --base-snapshot "$clone_snapshot" \
-  --snapshot automation-ready
-
-# Xcode/XCTest UI-testing snapshot
-ghostvm-safe-testing/scripts/ghostvm_prepare_headless_automation.sh \
-  --vm "$clone" \
-  --base-snapshot "$clone_snapshot" \
-  --snapshot xcode-ui-ready \
-  --xcode-ui-testing \
-  --user agent
-```
+Follow the [safe loop](ghostvm-safe-testing/SKILL.md#run) on a task-owned clone. The clone helper preflights the selected source snapshot without booting the source. For prep changes, use a new candidate name and procedures from [Automation Gating](ghostvm-safe-testing/references/headless-automation-gating.md#5-recommended-workflow).
 
 ## Style
 

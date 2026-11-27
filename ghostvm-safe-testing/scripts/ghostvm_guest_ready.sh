@@ -4,33 +4,29 @@ set -euo pipefail
 usage() {
     cat <<'USAGE'
 Usage:
-  ghostvm_guest_ready.sh --vm <Name> [--bundle /path/to/<Name>.GhostVM] [--root ~/VMs] [--require-rosetta] [--require-ghosttools-prompts-clear] [--require-xcode-ui-testing] [--require-python <major.minor>] [--python <guest-executable>] [--require-python-local-network]
-  ghostvm_guest_ready.sh --vm <Name> --python-network-only --python </absolute/guest/python> [--require-python <major.minor>]
+  ghostvm_guest_ready.sh --bundle <Clone.GhostVM> [options]
+  ghostvm_guest_ready.sh --vm <Clone> [--root ~/VMs] [options]
 
-Checks (inside the guest, via Host API):
-  - Host helper /health followed by successful guest commands
-  - Normal developer readiness requires Xcode Command Line Tools (xcode-select -p).
-    For a Python snapshot, --python-network-only checks only the selected Python.app
-    echo and an unlocked, alert-free console. No CLT, Xcode, Rosetta or default-browser requirement.
-  - (optional) selected Python version and functional native stdlib imports
-    when --require-python is set; a stdlib-only check may use python3 in the guest login PATH
-  - (opt-in) selected framework Python.app's guest-local multicast echo via Launch Services;
-    both Local Network modes require --python /absolute/guest/interpreter before VM contact;
-    can surface its Local Network prompt; never answers it or tests GhostTools' own grant
-  - (optional) Rosetta present (pkgutil receipt) when --require-rosetta is set
-  - (optional) GhostTools guest setup window prerequisites when
-    --require-ghosttools-prompts-clear is set, including an unlocked console session
-  - (optional) Xcode UI testing readiness when --require-xcode-ui-testing is set:
-    xcodebuild usable, Automation Mode does not require user authentication,
-    and DevToolsSecurity is enabled.
+Default: require guest Command Line Tools and functional Python 3 (login-shell
+python3, including native stdlib imports and XML/SQLite operations). Report
+Rosetta on arm64 without requiring it. The clone must already be running.
 
-Exit codes:
-  0  guest is "dev-ready" for common CLI workflows (CLT present; rosetta optional unless required)
-  1  ACTION REQUIRED (human)
+Options:
+  --xcode-ui-testing               Also require an unlocked, prompt-free console,
+                                   GhostTools setup, full Xcode and developer mode
+  --python <guest-executable>      Check this interpreter instead of login-shell python3
+  --require-python <major.minor>   Require a project-specific minimum version
+  --skip-python                    Skip Python on a CLT-only guest
+  --python-network-only            Check Python.app echo and console only (no CLT)
+  --require-python-local-network   Add the Python.app echo to developer readiness
+  --require-rosetta                 Require the Rosetta receipt on arm64
+  --require-ghosttools-prompts-clear  Require only the GhostTools/console add-on
+  --require-xcode-ui-testing       Require only the Xcode/developer mode add-on
 
-Notes:
-  - This script assumes the VM is already running in non-headless mode (Host API socket exists).
-  - For full provisioning guidance, see: references/macos-dev-testing-ready.md
+Both network modes require --python /absolute/guest/interpreter. They test
+Launch Services, not a GhostTools shell, and can surface a Local Network prompt.
+Exit 0 means all requested checks completed successfully. See
+references/macos-dev-testing-ready.md for provisioning.
 USAGE
 }
 
@@ -50,9 +46,10 @@ REQUIRE_ROSETTA=0
 REQUIRE_GHOSTTOOLS_PROMPTS_CLEAR=0
 REQUIRE_XCODE_UI_TESTING=0
 REQUIRE_PYTHON=""
+SKIP_PYTHON=0
 REQUIRE_PYTHON_LOCAL_NETWORK=0
 PYTHON_NETWORK_ONLY=0
-GUEST_PYTHON="python3"
+GUEST_PYTHON=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -76,13 +73,24 @@ while [[ $# -gt 0 ]]; do
             REQUIRE_GHOSTTOOLS_PROMPTS_CLEAR=1
             shift
             ;;
+        --xcode-ui-testing)
+            REQUIRE_GHOSTTOOLS_PROMPTS_CLEAR=1
+            REQUIRE_XCODE_UI_TESTING=1
+            shift
+            ;;
         --require-xcode-ui-testing)
             REQUIRE_XCODE_UI_TESTING=1
             shift
             ;;
         --require-python)
-            REQUIRE_PYTHON="$2"
+            REQUIRE_PYTHON="${2:-}"
+            [[ "$REQUIRE_PYTHON" =~ ^[0-9]+\.[0-9]+$ ]] ||
+                action_required "--require-python must be a major.minor version, for example 3.13"
             shift 2
+            ;;
+        --skip-python)
+            SKIP_PYTHON=1
+            shift
             ;;
         --require-python-local-network)
             REQUIRE_PYTHON_LOCAL_NETWORK=1
@@ -114,9 +122,10 @@ fi
 if [[ $PYTHON_NETWORK_ONLY -eq 1 && ($REQUIRE_XCODE_UI_TESTING -eq 1 || $REQUIRE_ROSETTA -eq 1 || $REQUIRE_GHOSTTOOLS_PROMPTS_CLEAR -eq 1) ]]; then
     action_required "--python-network-only includes the console check; use full readiness for GhostTools configuration, Rosetta or Xcode checks."
 fi
-if [[ -n "$REQUIRE_PYTHON" && ! "$REQUIRE_PYTHON" =~ ^[0-9]+\.[0-9]+$ ]]; then
-    action_required "--require-python must be a major.minor version, for example 3.13"
+if [[ $SKIP_PYTHON -eq 1 && (-n "$GUEST_PYTHON" || -n "$REQUIRE_PYTHON" || $REQUIRE_PYTHON_LOCAL_NETWORK -eq 1) ]]; then
+    action_required "--skip-python cannot be combined with Python selection, a minimum version or a network check."
 fi
+GUEST_PYTHON="${GUEST_PYTHON:-python3}"
 
 if [[ -z "$BUNDLE_PATH" ]]; then
     [[ -n "$VM_NAME" ]] || action_required "Missing --vm <Name> (or pass --bundle)"
@@ -179,15 +188,7 @@ if ! vmctl remote --socket "$sock_path" health >/dev/null 2>&1; then
     action_required "Host API /health failed. Check GhostVMHelper and its socket."
 fi
 
-REMOTE_EXEC_PY="$(dirname "$0")/ghostvm_remote_exec.py"
 EXEC_SH="$(dirname "$0")/ghostvm_exec.sh"
-
-# Determine guest arch.
-arch=""
-if [[ $PYTHON_NETWORK_ONLY -eq 0 ]]; then
-    arch="$(python3 "$REMOTE_EXEC_PY" --socket "$sock_path" /usr/bin/arch 2>/dev/null | tr -d '[:space:]' || true)"
-    say "[guest-ready] arch=${arch:-unknown}"
-fi
 
 missing=0
 
@@ -230,7 +231,7 @@ guest_capture() {
     return 75
 }
 
-if [[ -n "$REQUIRE_PYTHON" ]]; then
+if [[ $SKIP_PYTHON -eq 0 && ($PYTHON_NETWORK_ONLY -eq 0 || -n "$REQUIRE_PYTHON") ]]; then
     python_check="$(
         cat <<'PY'
 import sys
@@ -245,7 +246,7 @@ print("Native stdlib imports and XML/SQLite operations OK")
 PY
     )"
     python_status=0
-    python_report="$(guest_capture 120 "$GUEST_PYTHON" -c "$python_check" "$REQUIRE_PYTHON" 2>&1)" || python_status=$?
+    python_report="$(guest_capture 120 "$GUEST_PYTHON" -c "$python_check" "${REQUIRE_PYTHON:-3.0}" 2>&1)" || python_status=$?
     if [[ "$python_status" == 0 && "$python_report" == *"Native stdlib imports and XML/SQLite operations OK"* ]]; then
         check_ok "$python_report"
     elif [[ "$python_status" == 75 ]]; then
@@ -256,15 +257,36 @@ PY
         printf '%s\n' "$python_report" >&2
         say "  Fix the interpreter inside a disposable clone, recheck imports, then verify a cold boot before replacing the prepared snapshot."
         say "  Homebrew versioned Python may require its libexec/bin on PATH or an explicit --python /opt/homebrew/bin/python3.X."
+        say "  Use --skip-python only when the workload does not need Python."
     fi
 fi
 
-# Xcode CLT presence.
+# Check CLT and the optional Rosetta receipt in one completed guest job.
+# shellcheck disable=SC2016 # Expand the architecture check in the guest.
 if [[ $PYTHON_NETWORK_ONLY -eq 1 ]]; then
     say "[guest-ready] Python network/console profile (developer tools not required)"
-elif clt_report="$(guest_capture 120 /usr/bin/xcode-select -p 2>&1)" &&
+elif clt_report="$(guest_capture 120 /bin/sh -c '
+    /usr/bin/xcode-select -p || exit
+    if [ "$(/usr/bin/arch)" = arm64 ]; then
+        if /usr/sbin/pkgutil --pkg-info com.apple.pkg.RosettaUpdateAuto >/dev/null 2>&1; then
+            echo Rosetta=present
+        else
+            echo Rosetta=absent
+        fi
+    fi
+' 2>&1)" &&
     [[ "$clt_report" == /* ]]; then
     check_ok "Xcode Command Line Tools detected (xcode-select -p)"
+    if [[ "$clt_report" == *$'\nRosetta=present' ]]; then
+        check_ok "Rosetta receipt present (com.apple.pkg.RosettaUpdateAuto)"
+    elif [[ "$clt_report" == *$'\nRosetta=absent' ]]; then
+        if [[ $REQUIRE_ROSETTA -eq 1 ]]; then
+            check_warn "Rosetta missing (required)"
+            say "  Install inside the disposable guest: sudo /usr/sbin/softwareupdate --install-rosetta --agree-to-license"
+        else
+            say "[OPTIONAL] Rosetta not detected"
+        fi
+    fi
 else
     check_warn "Xcode Command Line Tools could not be verified (missing tools or failed guest request)"
     [[ -z "$clt_report" ]] || printf '%s\n' "$clt_report" >&2
@@ -281,23 +303,6 @@ if [[ $REQUIRE_PYTHON_LOCAL_NETWORK -eq 1 ]]; then
         printf '%s\n' "$lan_report" >&2
         say "  Inspect the named app in the guest, not the host. Rehearse again after any intended approval, then cold-verify the prepared snapshot."
     fi
-fi
-
-# Rosetta (optional).
-if [[ "$arch" == "arm64" ]]; then
-    if python3 "$REMOTE_EXEC_PY" --socket "$sock_path" /bin/zsh -lc "/usr/sbin/pkgutil --pkg-info com.apple.pkg.RosettaUpdateAuto >/dev/null 2>&1" >/dev/null 2>&1; then
-        check_ok "Rosetta receipt present (com.apple.pkg.RosettaUpdateAuto)"
-    else
-        if [[ $REQUIRE_ROSETTA -eq 1 ]]; then
-            check_warn "Rosetta missing (required)"
-        else
-            say "[OPTIONAL] Rosetta not detected"
-        fi
-        say "  Install (user-driven): launch an Intel-only binary; macOS prompts to install Rosetta"
-        say "  Install (CLI): sudo /usr/sbin/softwareupdate --install-rosetta --agree-to-license"
-    fi
-elif [[ $PYTHON_NETWORK_ONLY -eq 0 ]]; then
-    say "[SKIP] Rosetta check (guest arch is not arm64)"
 fi
 
 if [[ $REQUIRE_GHOSTTOOLS_PROMPTS_CLEAR -eq 1 || $PYTHON_NETWORK_ONLY -eq 1 ]]; then
