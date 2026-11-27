@@ -173,7 +173,8 @@ while [[ $# -gt 0 ]]; do
             shift 2
             ;;
         --base-snapshot)
-            BASE_SNAPSHOT="$2"
+            BASE_SNAPSHOT="${2:-}"
+            [[ -n "$BASE_SNAPSHOT" ]] || action_required "--base-snapshot requires a name. Omit the option only when intentionally preparing the current disk."
             shift 2
             ;;
         --snapshot)
@@ -410,18 +411,8 @@ detach_disk_image_if_attached() {
         action_required "Failed to detach already-mounted disk image ($root_device). Close any Finder windows or processes using it, then retry."
 }
 
-snapshot_exists() {
-    local name="$1"
-    local listing
-    if ! listing="$(vmctl snapshot "$BUNDLE_PATH" list 2>/dev/null)"; then
-        return 2
-    fi
-    local line
-    while IFS= read -r line; do
-        [[ "$line" == "$name" ]] && return 0
-    done <<<"$listing"
-    return 1
-}
+# shellcheck source=ghostvm-safe-testing/scripts/ghostvm_snapshots.sh
+source "$(dirname "$0")/ghostvm_snapshots.sh"
 
 existing_snapshot_error() {
     local name="$1"
@@ -433,7 +424,7 @@ existing_snapshot_error() {
 
 create_snapshot() {
     local name="$1"
-    if snapshot_exists "$name"; then
+    if snapshot_exists "$BUNDLE_PATH" "$name"; then
         if [[ $REPLACE_SNAPSHOT -eq 1 ]]; then
             say "[prep] deleting existing snapshot: $name"
             if ! vmctl snapshot "$BUNDLE_PATH" delete "$name" >/dev/null 2>&1; then
@@ -458,7 +449,7 @@ create_snapshot() {
 
 preflight_target_snapshot() {
     local name="$1"
-    if snapshot_exists "$name"; then
+    if snapshot_exists "$BUNDLE_PATH" "$name"; then
         if [[ $REPLACE_SNAPSHOT -eq 1 ]]; then
             say "[prep] existing snapshot will be replaced: $name"
         else
@@ -480,6 +471,9 @@ stop_vm_if_running() {
     fi
 }
 
+if [[ -n "$BASE_SNAPSHOT" ]]; then
+    require_revert_snapshot "$BUNDLE_PATH" "$BASE_SNAPSHOT" --base-snapshot
+fi
 if [[ -n "$SNAPSHOT_NAME" ]]; then
     preflight_target_snapshot "$SNAPSHOT_NAME"
 fi
@@ -492,8 +486,8 @@ detach_disk_image_if_attached
 
 if [[ -n "$BASE_SNAPSHOT" ]]; then
     say "[prep] reverting base snapshot"
-    if ! vmctl snapshot "$BUNDLE_PATH" revert "$BASE_SNAPSHOT" >/dev/null 2>&1; then
-        action_required "Failed to revert snapshot '$BASE_SNAPSHOT'. Ensure it exists and the VM is stopped."
+    if ! vmctl snapshot "$BUNDLE_PATH" revert "$BASE_SNAPSHOT" >/dev/null; then
+        action_required "Base snapshot '$BASE_SNAPSHOT' passed preflight, but its revert failed on the stopped clone."
     fi
 fi
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "validated_on": "2026-11-26",
+  "validated_on": "2026-11-27",
   "skill_version": "0.7.2",
   "host": {
     "macos": "26.7.1",
@@ -13,7 +13,7 @@
   },
   "host_checks": {
     "command": "python3 tools/check.py",
-    "unit_tests_passed": 102,
+    "unit_tests_passed": 105,
     "unit_tests_failed": 0,
     "shell_syntax": "Every shell helper checked individually",
     "python_syntax": "All Python helpers and the check tool",
@@ -34,6 +34,13 @@
       "ghostvm_guest_privacy_seed.py",
       "verify_against_ghostvm_repo.py"
     ]
+  },
+  "snapshot_selection": {
+    "runtime": "GhostVM 2.11.0; macOS 26.7.2 (25G332) guest",
+    "fixture": "Stopped automation-ready source; an owned copy with only a python-candidate snapshot.",
+    "before": "Omitting --snapshot stopped the running clone before the revert of missing clean-state failed.",
+    "after": "Omitted default, partial name, and missing preparation base were rejected. The same guest process answered four different challenges on one boot; VM settings and snapshot inventory did not change. Unreadable or partial listings were also rejected in mock tests.",
+    "accepted": "An explicit python-candidate ran the guarded job; the cold Launch Services Python.app echo passed. Both guards restored the original configuration and all three helper defaults."
   },
   "framework_python_local_network": {
     "preparation_boundary": "Candidate only: both argument orders combining Python network preparation with --replace-snapshot stop before vmctl, leaving the target unchanged. A warm echo never authorizes replacement.",

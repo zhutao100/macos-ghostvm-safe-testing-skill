@@ -29,13 +29,13 @@ Use an owned disposable clone for evaluations; preserve a human user's original 
 ## First checks
 
 1. Check `config/local-vms.json` before asking for VM names, snapshots or guest users. Match the OS, snapshot, interpreter **and launcher**. Under `prepared_snapshot_validation`, `python_app_local_network` covers Launch Services; `ghosttools_shell_python_local_network` covers a direct GhostTools shell. Do not start an unattended job on a known `failed_cold` launcher or substitute the other launcher's grant.
-2. Run the doctor before assuming the VM is usable:
+2. Check the selected snapshot's saved `config.json` without starting the source VM. Set `vm` and `snapshot` from the inventory; a prepared image may have `automation-ready` but no `clean-state`. A runtime doctor also checks the current configuration of the disposable clone it will boot.
 
 ```bash
-scripts/ghostvm_doctor.sh --vm <Name> --snapshot clean-state
+scripts/ghostvm_doctor.sh --vm "$vm" --snapshot "$snapshot" --no-start
 ```
 
-Use `--no-start` for static inventory checks, including a user's suspended original. Run the normal doctor only against an owned disposable VM. Read [Runtime Compatibility](references/runtime-compatibility.md#clone-a-prepared-snapshot) for cloning a prepared recovery point without reverting the source.
+Use `--no-start` for static inventory checks, including a user's suspended original. [Clone the selected snapshot](references/runtime-compatibility.md#clone-a-prepared-snapshot); keep `clone` and its actual `clone_snapshot` for all runtime commands. The normal doctor stops a clone it started. For guest readiness on a stopped clone, start the [safe loop](#run-the-safe-loop) with `--keep-running --cmd ':'`, then retry readiness.
 
 If `vmctl` is missing or is a symlink, install the wrapper:
 
@@ -113,8 +113,8 @@ Use `--keep-running` by default when follow-up guest commands, log inspection, o
 
 ```bash
 scripts/ghostvm_safe_test.sh \
-  --vm <Name> \
-  --snapshot automation-ready \
+  --vm "$clone" \
+  --snapshot "$clone_snapshot" \
   --ro /absolute/path/to/host-input \
   --rw /absolute/path/to/host-output \
   --timeout 3600 \
@@ -126,7 +126,7 @@ Choose a stable `--ro` input. If the source tree contains mutable ignored build 
 
 The runner:
 
-1. Stops any running VM.
+1. Confirms the requested name exists on the owned clone before stopping it. A missing name or unreadable inventory leaves a running session alone; [select an existing snapshot](references/troubleshooting.md#snapshot-missing).
 2. Reverts the snapshot.
 3. Applies temporary automation guards:
    - switches bridged networking to NAT for the run,

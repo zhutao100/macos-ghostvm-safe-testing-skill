@@ -9,7 +9,7 @@ runtime_bin="$(mktemp -d)"
 scripts/install_vmctl_wrapper.sh \
   --ghostvm-app /Applications/GhostVM-v3.app \
   --dest "$runtime_bin"
-PATH="$runtime_bin:$PATH" scripts/ghostvm_doctor.sh --vm <Disposable> --snapshot automation-ready
+PATH="$runtime_bin:$PATH" scripts/ghostvm_doctor.sh --vm "$clone" --snapshot "$clone_snapshot"
 ```
 
 Use the same `PATH` for preparation, safe runs, and guard restoration. Remove the owned wrapper directory after stopping the VM and restoring state. Per-bundle helper copies are refreshed by normal CLI start; an existing `Helper/` directory does not prove which release will execute.
@@ -18,16 +18,19 @@ Keep GhostTools paired with the intended release. Basic REST exec may work acros
 
 ## Clone A Prepared Snapshot
 
-Copy the immutable prepared snapshot, not a user's current disk or saved memory. On the same APFS volume, use BSD copy-on-write copying and a unique bundle name:
+Copy the selected snapshot, not a user's current disk or saved memory. Set `vm` and `snapshot` to the source VM and its prepared snapshot, and `clone` to a unique name in the same APFS library:
 
 ```bash
-source="$HOME/VMs/<Base>.GhostVM/Snapshots/<Prepared>"
-disposable="$HOME/VMs/<Unique>.GhostVM"
+source="$HOME/VMs/$vm.GhostVM/Snapshots/$snapshot"
+disposable="$HOME/VMs/$clone.GhostVM"
+clone_snapshot="$snapshot"
 test ! -e "$disposable" &&
   cp -cR "$source" "$disposable" &&
   vmctl discard-suspend "$disposable" &&
-  vmctl snapshot "$disposable" create automation-ready
+  vmctl snapshot "$disposable" create "$clone_snapshot"
 ```
+
+`clone_snapshot` names a snapshot **inside the new bundle**. The example preserves the source name (including `python-candidate`); if you choose a different clone-local name at creation, use that name for every clone revert, doctor and safe run. For an existing clone, read it from `vmctl snapshot "$disposable" list`. Start an owned stopped clone with `scripts/ghostvm_safe_test.sh --vm "$clone" --snapshot "$clone_snapshot" --ro "$input" --rw "$artifacts" --keep-running --cmd ':'` before invoking guest readiness. A runtime doctor stops a VM it started; it is not a session launcher. Restore the emitted `automation_state.json` with `--stop-vm` when finished.
 
 Snapshot revert also clears the suspended flag, but a snapshot directory copied directly into a bundle may still carry it. Normal start provisions the clone's helper. Do not start the copied hardware identity concurrently with its source; use the release's identity-regenerating clone operation for a separately provisioned long-lived VM.
 

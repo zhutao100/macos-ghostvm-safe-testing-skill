@@ -126,7 +126,7 @@ Required steps:
 
 ### 4) Create a clean snapshot
 
-Pick a stable snapshot name (default used by scripts: `clean-state`).
+For **initial provisioning** of a stopped VM, pick a stable snapshot name (the runner default is `clean-state`). For an already prepared VM, [list and select its existing snapshot](ghostvm-safe-testing/references/troubleshooting.md#snapshot-missing) instead of capturing the current disk.
 
 ```bash
 vmctl snapshot ~/VMs/<Name>.GhostVM create clean-state
@@ -275,20 +275,20 @@ ghostvm-safe-testing/scripts/ghostvm_prepare_headless_automation.sh \
   --verify-python-local-network /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14
 ```
 
-Cold-verify a separate clone with the same interpreter as preparation. For the recorded `macos-26/automation-ready` Python.org profile, run `ghostvm_guest_ready.sh --vm <clone> --python /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14 --python-network-only`. The Launch Services echo and unlocked-console checks passed. The **same interpreter from a GhostTools shell failed cold** with `Broken pipe` and a separate GhostTools prompt. Do not use that snapshot for unattended shell multicast on the strength of the Python.app grant. See [launcher-specific preparation](ghostvm-safe-testing/references/headless-automation-gating.md#check-the-intended-launcher-before-snapshot-creation).
+Cold-verify a separate clone of `python-candidate`: use the [clone recipe](ghostvm-safe-testing/references/runtime-compatibility.md#clone-a-prepared-snapshot), then the guarded start below with `--cmd ':'`. Check readiness while it is running with the same interpreter as preparation. For the recorded `macos-26/automation-ready` Python.org profile, `ghostvm_guest_ready.sh --vm "$clone" --python /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14 --python-network-only` passed the Launch Services echo and unlocked-console checks. The **same interpreter from a GhostTools shell failed cold** with `Broken pipe` and a separate GhostTools prompt. Do not use that snapshot for unattended shell multicast on the strength of the Python.app grant. See [launcher-specific preparation](ghostvm-safe-testing/references/headless-automation-gating.md#check-the-intended-launcher-before-snapshot-creation).
 
 For an explicitly interactive **GhostTools-shell** job, migrate `--prime-local-network` to `--prime-ghosttools-local-network --keep-running`. This runs a bounded Bonjour browse, not a Python or permission check. Use the [shell priming and candidate procedure](ghostvm-safe-testing/references/headless-automation-gating.md#prime-a-ghosttools-shell-job) to avoid changing unrelated settings or snapshotting an unanswered alert.
 
 ## First agent-driven run
 
-From the repo root:
+From the repo root, set `vm` and `snapshot` from the source inventory; never start or revert the source. Use `clone` and `clone_snapshot` from the [clone recipe](ghostvm-safe-testing/references/runtime-compatibility.md#clone-a-prepared-snapshot). For a preexisting clone, select the actual name from `vmctl snapshot "$HOME/VMs/$clone.GhostVM" list`.
 
 ```bash
-ghostvm-safe-testing/scripts/ghostvm_doctor.sh --vm <Name>
+ghostvm-safe-testing/scripts/ghostvm_doctor.sh --vm "$vm" --snapshot "$snapshot" --no-start
 
 ghostvm-safe-testing/scripts/ghostvm_safe_test.sh \
-  --vm <Name> \
-  --snapshot automation-ready \
+  --vm "$clone" \
+  --snapshot "$clone_snapshot" \
   --ro "$HOME/src/my-repo" \
   --rw "$HOME/.ghostvm-artifacts" \
   --timeout 3600 \

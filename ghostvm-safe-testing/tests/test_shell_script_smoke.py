@@ -62,6 +62,51 @@ guest_capture() {
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertIn("--require-ghosttools-prompts-clear", proc.stdout)
 
+    def test_missing_socket_recovers_only_a_stopped_clone_using_its_own_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            bundle = root / "Candidate copy.GhostVM"
+            bundle.mkdir()
+            calls = root / "calls"
+            vmctl = root / "vmctl"
+            vmctl.write_text(
+                '#!/bin/bash\nprintf "%s\\n" "$1" >> "$CALLS"\n'
+                'case "$1" in socket) exit 1;; status) echo "State: $STATE";; *) exit 2;; esac\n'
+            )
+            vmctl.chmod(0o755)
+            for state in ("stopped", "running"):
+                with self.subTest(state=state):
+                    calls.write_text("")
+                    proc = subprocess.run(
+                        ["bash", GUEST_READY_SH, "--bundle", bundle],
+                        env={
+                            **os.environ,
+                            "PATH": f"{root}:{os.environ['PATH']}",
+                            "CALLS": str(calls),
+                            "STATE": state,
+                        },
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                    )
+                    self.assertEqual(proc.returncode, 1)
+                    self.assertEqual(calls.read_text().splitlines(), ["socket", "status"])
+                    self.assertNotIn("ghostvm_doctor.sh", proc.stderr)
+                    if state == "stopped":
+                        self.assertIn(r"Candidate\ copy.GhostVM", proc.stderr)
+                        self.assertIn('vmctl snapshot "$clone_bundle" list', proc.stderr)
+                        self.assertIn(
+                            'ghostvm_safe_test.sh --bundle "$clone_bundle" --snapshot "$clone_snapshot"',
+                            proc.stderr,
+                        )
+                        self.assertIn(
+                            '--ro "$input" --rw "$artifacts" --keep-running --cmd', proc.stderr
+                        )
+                        self.assertIn("automation_state.json", proc.stderr)
+                    else:
+                        self.assertIn("GhostVMHelper", proc.stderr)
+                        self.assertNotIn("ghostvm_safe_test.sh", proc.stderr)
+
     def test_guest_ready_uses_native_handler_lookup(self) -> None:
         text = GUEST_READY_SH.read_text(encoding="utf-8")
         self.assertIn("URLForApplicationToOpenURL", text)
@@ -190,6 +235,55 @@ guest_capture() {
             self.assertEqual(proc2.returncode, 0, msg=proc2.stderr)
             self.assertIn(str(embedded_vmctl), proc2.stderr)
 
+    def test_doctor_distinguishes_selected_snapshot_from_bootable_clone(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bundle = root / "Dev.GhostVM"
+            snapshot = bundle / "Snapshots" / "automation-ready"
+            snapshot.mkdir(parents=True)
+            vmctl = root / "vmctl"
+            vmctl.write_text(
+                '#!/bin/sh\n[ "$*" = "--help" ] || { echo "unexpected vmctl $*" >&2; exit 1; }\n'
+            )
+            vmctl.chmod(0o755)
+            env = {**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}"}
+            good = "{}"
+            bad = '{"sharedFolders":[{"path":"' + str(root / "absent") + '"}]}'
+            for live, saved, static, error in [
+                (bad, good, True, None),
+                (good, bad, True, "selected snapshot"),
+                (bad, good, False, "current clone"),
+                (good, None, True, "config.json"),
+            ]:
+                with self.subTest(live=live, saved=saved, static=static):
+                    current = bundle / "config.json"
+                    selected = snapshot / "config.json"
+                    current.write_text(live)
+                    if saved is None:
+                        selected.unlink(missing_ok=True)
+                    else:
+                        selected.write_text(saved)
+                    cmd = [
+                        "bash",
+                        str(DOCTOR_SH),
+                        "--bundle",
+                        str(bundle),
+                        "--snapshot",
+                        snapshot.name,
+                    ]
+                    proc = subprocess.run(
+                        cmd + (["--no-start"] if static else []),
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(proc.returncode == 0, error is None, proc.stderr)
+                    if error is not None:
+                        self.assertIn(error, proc.stderr)
+                    self.assertNotIn("unexpected vmctl", proc.stderr)
+                    self.assertEqual(current.read_text(), live)
+                    self.assertEqual(selected.read_text() if selected.exists() else None, saved)
+
     def test_doctor_runs_without_python_argv_crash(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -199,6 +293,7 @@ guest_capture() {
             bundle.mkdir()
             (bundle / "config.json").write_text("{}\n", encoding="utf-8")
             (bundle / "Snapshots" / "clean-state").mkdir(parents=True)
+            (bundle / "Snapshots" / "clean-state" / "config.json").write_text("{}\n")
 
             # Provide a fake non-symlink `vmctl` on PATH.
             bin_dir = root / "fake-bin"
@@ -243,6 +338,7 @@ guest_capture() {
             bundle.mkdir()
             (bundle / "config.json").write_text("{}\n", encoding="utf-8")
             (bundle / "Snapshots" / "clean-state").mkdir(parents=True)
+            (bundle / "Snapshots" / "clean-state" / "config.json").write_text("{}\n")
 
             state_dir = root / "state"
             state_dir.mkdir()

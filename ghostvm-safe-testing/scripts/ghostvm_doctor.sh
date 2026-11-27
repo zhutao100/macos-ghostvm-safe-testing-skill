@@ -112,32 +112,28 @@ if [[ ! -d "$BUNDLE_PATH" ]]; then
     action_required "VM bundle not found: $BUNDLE_PATH\nExpected default: ~/VMs/<Name>.GhostVM"
 fi
 
-CONFIG_JSON="$BUNDLE_PATH/config.json"
-if [[ ! -f "$CONFIG_JSON" ]]; then
-    action_required "config.json not found in VM bundle: $CONFIG_JSON"
-fi
-
-GUARD_PY="$(dirname "$0")/ghostvm_automation_guard.py"
-if [[ -f "$GUARD_PY" ]]; then
-    if ! python3 "$GUARD_PY" inspect --bundle "$BUNDLE_PATH" >/dev/null; then
-        action_required "GhostVM config has automation-blocking settings. Re-run:
-  python3 '$GUARD_PY' inspect --bundle '$BUNDLE_PATH'
-Then fix missing shared-folder paths or unavailable/empty bridged networking."
-    fi
-fi
-
 SNAPSHOT_DIR="$BUNDLE_PATH/Snapshots/$SNAPSHOT_NAME"
 if [[ ! -d "$SNAPSHOT_DIR" ]]; then
-    action_required "Snapshot '$SNAPSHOT_NAME' not found at: $SNAPSHOT_DIR\nCreate it (VM must be stopped):\n  vmctl snapshot '$BUNDLE_PATH' create '$SNAPSHOT_NAME'"
+    action_required "Snapshot '$SNAPSHOT_NAME' not found at: $SNAPSHOT_DIR\nList existing snapshots, then select the intended name with --snapshot:\n  vmctl snapshot '$BUNDLE_PATH' list"
 fi
-
-say "[doctor] ok: vmctl + bundle + snapshot present"
+inspect_config() {
+    local label="$1" config="$2"
+    [[ -f "$config" ]] || action_required "Missing $label config.json: $config"
+    local guard
+    guard="$(dirname "$0")/ghostvm_automation_guard.py"
+    if ! python3 "$guard" inspect --config "$config" >/dev/null; then
+        action_required "Preflight failed for $label: $config\nInspect without modifying it:\n  python3 '$guard' inspect --config '$config'"
+    fi
+}
+inspect_config "selected snapshot" "$SNAPSHOT_DIR/config.json"
+say "[doctor] ok: selected snapshot '$SNAPSHOT_NAME' passed preflight"
 
 # ---- optional runtime checks ----
 if [[ $DO_START -ne 1 ]]; then
     say "[doctor] runtime checks skipped (--no-start)"
     exit 0
 fi
+inspect_config "current clone" "$BUNDLE_PATH/config.json"
 
 STARTED_BY_DOCTOR=0
 START_LOG="$(mktemp -t ghostvm-start.XXXXXX)"

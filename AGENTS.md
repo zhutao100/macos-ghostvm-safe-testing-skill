@@ -75,7 +75,7 @@ Everything else exists to support that skill (scripts, assets, references).
 
 6. **Prefer keeping VMs running when reuse is likely**
    - Use `--keep-running` for safe-test runs that are likely to need follow-up guest commands, log inspection, or iterative UI work.
-   - Stop the VM explicitly when the repeated-use session is done, then restore the saved automation state before reporting completion.
+   - Validate the clone-local revert name before stopping a VM. Missing snapshots must not interrupt active jobs or implicitly capture the current disk. At the end of a kept-running session, stop and restore its guard.
 
 7. **Error handling policy**
    - Scripts should fail fast with concrete, actionable output.
@@ -99,27 +99,29 @@ For explicitly authorized whole-VM replacement without backups, use `ghostvm-saf
 ### Runtime checks (requires GhostVM)
 
 ```bash
-# sanity check one VM
-ghostvm-safe-testing/scripts/ghostvm_doctor.sh --vm <Name>
+# Select the source VM and snapshot from the inventory; do not boot the source.
+ghostvm-safe-testing/scripts/ghostvm_doctor.sh --vm "$vm" --snapshot "$snapshot" --no-start
+# Use the snapshot created on the owned clone. The runtime doctor stops a clone it starts.
+ghostvm-safe-testing/scripts/ghostvm_doctor.sh --vm "$clone" --snapshot "$clone_snapshot"
 
 # dry-run config write
 mkdir -p /tmp/ghostvm-ro-dry-run /tmp/ghostvm-rw-dry-run
 ghostvm-safe-testing/scripts/ghostvm_configure_shares.py \
-  --vm <Name> \
+  --vm "$clone" \
   --ro /tmp/ghostvm-ro-dry-run \
   --rw /tmp/ghostvm-rw-dry-run \
   --dry-run
 
 # build a prepared automation snapshot
 ghostvm-safe-testing/scripts/ghostvm_prepare_headless_automation.sh \
-  --vm <Name> \
-  --base-snapshot clean-state \
+  --vm "$clone" \
+  --base-snapshot "$clone_snapshot" \
   --snapshot automation-ready
 
 # Xcode/XCTest UI-testing snapshot
 ghostvm-safe-testing/scripts/ghostvm_prepare_headless_automation.sh \
-  --vm <Name> \
-  --base-snapshot clean-state \
+  --vm "$clone" \
+  --base-snapshot "$clone_snapshot" \
   --snapshot xcode-ui-ready \
   --xcode-ui-testing \
   --user agent

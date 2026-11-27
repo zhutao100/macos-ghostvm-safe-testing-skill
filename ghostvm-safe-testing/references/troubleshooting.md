@@ -88,13 +88,13 @@ If you stored VMs elsewhere, pass `--bundle /absolute/path/to/<Name>.GhostVM` to
 
 ### Snapshot missing
 
-The safe runner expects a snapshot named `clean-state` by default.
-
-Create it while the VM is stopped:
+An omitted `--snapshot` selects `clean-state`; this is a default, not a required snapshot. If the selected name is absent or the inventory cannot be read, the runner leaves the current VM and any active job alone. List the **owned clone's** snapshots:
 
 ```bash
-vmctl snapshot ~/VMs/<Name>.GhostVM create clean-state
+vmctl snapshot "$clone_bundle" list
 ```
+
+Choose the existing name for the verified workload (for example `automation-ready` or `python-candidate`). Pass it explicitly with `--snapshot` for a safe run or `--base-snapshot` when preparing from it. A valid revert replaces the clone's current session: finish any running job and restore its guard first. If the clone has no suitable snapshot, [clone the verified recovery point](runtime-compatibility.md#clone-a-prepared-snapshot). Creating a snapshot from the current disk is a separate, intentional provisioning step; it does not recover a verified permission grant.
 
 ## Offline privacy seeding issues
 

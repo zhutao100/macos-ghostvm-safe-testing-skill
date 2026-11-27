@@ -402,8 +402,8 @@ def restore_guard(ns: argparse.Namespace) -> int:
 
 
 def inspect_guard(ns: argparse.Namespace) -> int:
-    bundle = resolve_bundle(ns.bundle)
-    cfg = load_json(config_path_for(bundle))
+    path = config_path_for(resolve_bundle(ns.bundle)) if ns.bundle else Path(ns.config)
+    cfg = load_json(path)
     errors, warnings = inspect_config(cfg)
     if warnings:
         for warning in warnings:
@@ -425,7 +425,11 @@ def build_parser() -> argparse.ArgumentParser:
     inspect_ap = sub.add_parser(
         "inspect", help="Validate config.json for automation-blocking settings"
     )
-    inspect_ap.add_argument("--bundle", required=True, help="Path to <Name>.GhostVM bundle")
+    target = inspect_ap.add_mutually_exclusive_group(required=True)
+    target.add_argument(
+        "--bundle", help="Inspect the current configuration of this .GhostVM bundle"
+    )
+    target.add_argument("--config", help="Inspect this config.json without changing it")
     inspect_ap.set_defaults(func=inspect_guard)
 
     apply_ap = sub.add_parser(

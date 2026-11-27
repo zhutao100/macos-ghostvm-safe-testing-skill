@@ -271,7 +271,7 @@ ghostvm-safe-testing/scripts/ghostvm_prepare_headless_automation.sh \
   --verify-python-local-network /Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14
 ```
 
-Preparation runs the Python/console profile with temporary guards, stops the guest, and restores the clone's network, port forwards, persistent shares and helper defaults **before** creating the candidate. A failed readiness check or failed restoration creates no candidate. A warm pass is not publication evidence: cold-restore the candidate on a separate clone and repeat `--python-network-only` with the same interpreter. Missing CLT is not a Python permission problem. Do not revert an already primed clone to an earlier base during candidate creation.
+Preparation checks Python and the console with temporary guards, stops the guest, and restores its network, port forwards, persistent shares and helper defaults **before** creating the candidate. Failed readiness or restoration creates no candidate. For cold verification, [clone the candidate](runtime-compatibility.md#clone-a-prepared-snapshot) with `snapshot=python-candidate`. Start that separate clone with its actual `clone_snapshot` and `--keep-running`, then repeat `--python-network-only` with the same interpreter. A warm pass is not publication evidence. Missing CLT is not a Python permission problem. Do not revert a primed clone to an earlier base during candidate creation.
 
 `--prime-local-network` is ambiguous and stops without changing the VM. Choose the Python check above or the GhostTools-shell workflow below. `--prime-automation` is a separate AppleEvents check for System Events.
 

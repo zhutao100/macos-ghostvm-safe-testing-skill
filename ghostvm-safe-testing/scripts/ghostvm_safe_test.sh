@@ -14,7 +14,7 @@ Usage:
     [--keep-running]
 
 Workflow:
-  1) stop VM (if running)
+  1) confirm the selected snapshot exists on this bundle; only then stop VM (if running)
   2) revert snapshot
   3) apply temporary GhostVM host/config automation guards
   4) configure shared folders (RO + RW) by editing <bundle>/config.json
@@ -155,6 +155,10 @@ if [[ ! -d "$BUNDLE_PATH" ]]; then
     action_required "VM bundle not found: $BUNDLE_PATH"
 fi
 
+# shellcheck source=ghostvm-safe-testing/scripts/ghostvm_snapshots.sh
+source "$(dirname "$0")/ghostvm_snapshots.sh"
+require_revert_snapshot "$BUNDLE_PATH" "$SNAPSHOT_NAME" --snapshot
+
 # Normalize RO/RW.
 RO_ABS="$(
     python3 - "$RO_PATH" <<'PY'
@@ -276,8 +280,8 @@ fi
 
 # Revert snapshot.
 say "[runner] reverting snapshot"
-if ! vmctl snapshot "$BUNDLE_PATH" revert "$SNAPSHOT_NAME" >/dev/null 2>&1; then
-    action_required "Failed to revert snapshot '$SNAPSHOT_NAME'. Ensure it exists and the VM is stopped."
+if ! vmctl snapshot "$BUNDLE_PATH" revert "$SNAPSHOT_NAME" >/dev/null; then
+    action_required "Snapshot '$SNAPSHOT_NAME' passed preflight, but its revert failed on the stopped clone."
 fi
 
 say "[runner] applying temporary automation guards"

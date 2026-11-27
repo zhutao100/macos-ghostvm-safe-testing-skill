@@ -13,7 +13,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "ghostvm_prepare_head
 
 class TestPrepareHeadlessAutomationScript(unittest.TestCase):
     def test_system_bash_prepares_python_candidate_with_empty_or_repeated_options(self) -> None:
-        # Only the preparation script is real. Do not mount a disk or start a VM.
+        # Use the real preparation and snapshot selection code, but do not mount a disk or start a VM.
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             bundle = root / "Dev.GhostVM"
@@ -27,6 +27,7 @@ class TestPrepareHeadlessAutomationScript(unittest.TestCase):
             config.write_text(json.dumps(intended))
             script = root / SCRIPT.name
             shutil.copyfile(SCRIPT, script)
+            shutil.copyfile(SCRIPT.with_name("ghostvm_snapshots.sh"), root / "ghostvm_snapshots.sh")
             log = root / "calls.jsonl"
             fake = """#!/usr/bin/env python3
 import json, os, sys, time

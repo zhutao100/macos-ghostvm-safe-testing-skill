@@ -152,8 +152,24 @@ if [[ -L "$VMCTL_PATH" ]]; then
 fi
 
 sock_path=""
-if ! sock_path="$(vmctl socket "$BUNDLE_PATH" 2>/dev/null)"; then
-    action_required "Host API socket not found. Ensure the VM is running (no --headless) and GhostVMHelper is active.\nTry:\n  scripts/ghostvm_doctor.sh --vm $VM_NAME"
+if ! sock_path="$(vmctl socket "$BUNDLE_PATH" 2>/dev/null)" || [[ -z "$sock_path" ]]; then
+    if vmctl status "$BUNDLE_PATH" 2>/dev/null | grep -Eiq '^State:[[:space:]]*stopped[[:space:]]*$'; then
+        {
+            printf 'Host API socket not found: the VM is stopped. On an owned disposable clone only:\n'
+            printf '  clone_bundle=%q\n' "$BUNDLE_PATH"
+            cat <<'RECOVERY'
+  vmctl snapshot "$clone_bundle" list
+Set clone_snapshot to an existing name on this clone, input to a read-only host directory and artifacts to a separate writable directory. Then run:
+RECOVERY
+            printf '  %q ' "$(cd "$(dirname "$0")" && pwd)/ghostvm_safe_test.sh"
+            cat <<'RECOVERY'
+--bundle "$clone_bundle" --snapshot "$clone_snapshot" --ro "$input" --rw "$artifacts" --keep-running --cmd ':'
+Retry the same readiness command while the clone is running. Stop and restore using the runner's automation_state.json when finished.
+RECOVERY
+        } >&2
+        exit 1
+    fi
+    action_required "Host API socket not found. Check the bundle in vmctl list, its state, and GhostVMHelper for the selected release. Readiness needs a normal helper start, not --headless. Do not revert an active session."
 fi
 
 say "[guest-ready] vm=$VM_NAME"

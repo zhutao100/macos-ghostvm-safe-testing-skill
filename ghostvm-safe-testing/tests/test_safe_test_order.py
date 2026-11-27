@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -9,6 +12,83 @@ SKILL_MD = Path(__file__).resolve().parents[1] / "SKILL.md"
 
 
 class TestSafeTestOrdering(unittest.TestCase):
+    def test_snapshot_selection_before_stopping_a_running_clone(self) -> None:
+        prep = SAFE_TEST_SH.with_name("ghostvm_prepare_headless_automation.sh")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            bundle = root / "Owned clone.GhostVM"
+            name = "python candidate"
+            (bundle / "Snapshots" / name).mkdir(parents=True)
+            (bundle / "Snapshots" / name / "config.json").write_text("{}")
+            source = root / "input"
+            source.mkdir()
+            calls, running = root / "calls", root / "running"
+            vmctl = root / "vmctl"
+            vmctl.write_text("""#!/bin/bash
+printf '%s\\n' "$*" >> "$CALLS"
+case "$1:$3" in
+  snapshot:list) printf '%s\\n' "$INVENTORY"; exit "$LIST_RC";;
+  socket:*) test -f "$RUNNING";;
+  stop:*) rm -f "$RUNNING";;
+  snapshot:revert) exit 71;; # End the positive case before any real setup.
+  *) exit 1;;
+esac
+""")
+            vmctl.chmod(0o755)
+            for tool in (SAFE_TEST_SH, prep):
+                for selected, listing, rc, valid in [
+                    ("", name, 0, False),
+                    ("clean-state", name, 0, False),
+                    ("python", name, 0, False),
+                    ("No snapshots.", "No snapshots.", 0, False),
+                    (name, name, 1, False),
+                    (name, f"other snapshot\n{name}", 0, True),
+                ]:
+                    with self.subTest(tool=tool.name, selected=selected, rc=rc):
+                        calls.write_text("")
+                        running.touch()
+                        output = root / "artifacts"
+                        args = ["/bin/bash", tool, "--bundle", bundle]
+                        if tool == SAFE_TEST_SH:
+                            args += ["--ro", source, "--rw", output, "--cmd", ":"]
+                            if selected != "clean-state":  # Exercise the runner's actual default.
+                                args += ["--snapshot", selected]
+                        else:
+                            args += ["--base-snapshot", selected, "--snapshot", "new-candidate"]
+                        result = subprocess.run(
+                            args,
+                            env={
+                                **os.environ,
+                                "PATH": f"{root}:{os.environ['PATH']}",
+                                "CALLS": str(calls),
+                                "RUNNING": str(running),
+                                "INVENTORY": listing,
+                                "LIST_RC": str(rc),
+                            },
+                            capture_output=True,
+                            text=True,
+                            timeout=8,
+                        )
+                        self.assertNotEqual(result.returncode, 0)
+                        history = calls.read_text().splitlines()
+                        listed = f"snapshot {bundle} list"
+                        if valid:
+                            self.assertLess(history.index(listed), history.index(f"stop {bundle}"))
+                            self.assertEqual(history[-1], f"snapshot {bundle} revert {name}")
+                            self.assertFalse(running.exists())
+                        elif tool == prep and selected == "":
+                            self.assertEqual(history, [])
+                            self.assertTrue(running.exists())
+                            self.assertIn("--base-snapshot requires a name", result.stderr)
+                        else:
+                            self.assertEqual(set(history), {listed})
+                            self.assertTrue(running.exists())
+                            if tool == SAFE_TEST_SH:
+                                self.assertFalse(output.exists())
+                            self.assertIn("vmctl snapshot", result.stderr)
+                            self.assertIn("list", result.stderr)
+                            self.assertIn("Could not list" if rc else "not found", result.stderr)
+
     def test_snapshot_revert_happens_before_config_edit(self) -> None:
         text = SAFE_TEST_SH.read_text(encoding="utf-8")
         i_revert = text.find("[runner] reverting snapshot")
