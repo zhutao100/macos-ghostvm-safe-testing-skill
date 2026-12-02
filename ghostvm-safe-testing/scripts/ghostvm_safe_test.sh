@@ -10,6 +10,7 @@ Usage:
     --rw /absolute/host/output \
     [--snapshot clean-state] \
     [--timeout <seconds>] \
+    [--native-probe ghosttools|terminal] \
     --cmd '<command to run inside guest>' \
     [--keep-running]
 
@@ -34,6 +35,8 @@ Notes:
   - `vmctl remote exec` requires an absolute executable path. This script uses /bin/zsh -lc ...
   - Long guest jobs run detached and publish an atomic exit_code artifact. Short Host API requests avoid transport idle limits.
   - --timeout bounds the whole guest job. On expiry, the runner stops the VM and restores its guard even with --keep-running.
+  - For a native fixture, choose its intended launcher with --native-probe. See native_result.json for the outcome and next action; native_observation.json is live.
+    Exit 0 requires a checked native receipt from --cmd via GHOSTVM_NATIVE_RESULT. See references/native-probes.md.
   - Prefer --keep-running when follow-up guest commands or inspection are likely.
   - With --keep-running, finish by running ghostvm_automation_guard.py restore --state <run>/automation_state.json --stop-vm.
 USAGE
@@ -55,6 +58,7 @@ SNAPSHOT_NAME="clean-state"
 RO_PATH=""
 RW_PATH=""
 CMD_STR=""
+NATIVE_PROBE=""
 KEEP_RUNNING=0
 CMD_TIMEOUT="${GHOSTVM_CMD_TIMEOUT:-3600}"
 STARTED_BY_RUNNER=0
@@ -90,6 +94,13 @@ while [[ $# -gt 0 ]]; do
             ;;
         --cmd)
             CMD_STR="$2"
+            shift 2
+            ;;
+        --native-probe)
+            case "${2:-}" in
+                ghosttools | terminal) NATIVE_PROBE="$2" ;;
+                *) action_required "--native-probe requires ghosttools or terminal" ;;
+            esac
             shift 2
             ;;
         --timeout | --cmd-timeout)
@@ -200,6 +211,11 @@ HOST_RUN_DIR="$RW_ABS/ghostvm-runs/$VM_NAME/$RUN_ID"
 GUEST_WORK_BASE="/Users/Shared/ghostvm-safe-testing/$RUN_ID"
 mkdir -p "$HOST_RUN_DIR"
 printf '%s' "$CMD_STR" >"$HOST_RUN_DIR/cmd.txt"
+if [[ -n "$NATIVE_PROBE" ]]; then
+    NATIVE_HELPER="$(dirname "$0")/guest_native_probe.py"
+    cp "$NATIVE_HELPER" "$(dirname "$0")/guest_console.js" "$HOST_RUN_DIR/"
+    say "[runner] native launcher=$NATIVE_PROBE; evidence=$HOST_RUN_DIR/native_result.json"
+fi
 AUTOMATION_STATE="$HOST_RUN_DIR/automation_state.json"
 GUARD_PY="$(dirname "$0")/ghostvm_automation_guard.py"
 [[ -f "$GUARD_PY" ]] || action_required "Automation guard helper not found: $GUARD_PY"
@@ -540,12 +556,17 @@ cd "\$INPUT_DIR"
 export GHOSTVM_ARTIFACT_DIR="\$RUN_DIR/artifacts"
 mkdir -p "\$GHOSTVM_ARTIFACT_DIR"
 set +e
-/bin/zsh -lc "\$CMD"
+if [[ -n "$NATIVE_PROBE" ]]; then
+    /bin/cp "\$RUN_DIR/guest_native_probe.py" "\$RUN_DIR/guest_console.js" "\$WORK_BASE/" &&
+        python3 "\$WORK_BASE/guest_native_probe.py" run "$NATIVE_PROBE" "\$CMD_FILE"
+else
+    /bin/zsh -lc "\$CMD"
+fi
 EXIT_CODE=\$?
 set -e
 
 # If git repo, export patch.
-if [[ -d .git ]]; then
+if [[ -z "$NATIVE_PROBE" && -d .git ]]; then
   /usr/bin/git status --porcelain=v1 >"\$RUN_DIR/git.status" 2>&1 || true
   /usr/bin/git diff --no-color >"\$RUN_DIR/git.diff" 2>&1 || true
   /usr/bin/git rev-parse HEAD >"\$RUN_DIR/git.head" 2>&1 || true
@@ -564,6 +585,12 @@ python3 "$REMOTE_EXEC_PY" --socket "$sock_path" /bin/chmod +x "$GUEST_RUN_SCRIPT
 # Keep the REST request short; v3's guest connection has a fixed idle timeout.
 EXEC_SH="$(dirname "$0")/ghostvm_exec.sh"
 deadline=$((SECONDS + CMD_TIMEOUT))
+finish_native() {
+    if [[ -n "$NATIVE_PROBE" ]]; then
+        # Run the installed host helper, never Python from the guest-writable share.
+        python3 "$NATIVE_HELPER" finish "$HOST_RUN_DIR" "$NATIVE_PROBE" "$1"
+    fi
+}
 # shellcheck disable=SC2016
 if "$EXEC_SH" --socket "$sock_path" --timeout 10 --argv /bin/sh -c \
     '/usr/bin/nohup /bin/zsh "$1" >"$2" 2>&1 </dev/null &' _ \
@@ -579,9 +606,11 @@ else
             KEEP_RUNNING=0
             if [[ $SECONDS -ge $deadline ]]; then
                 say "[runner] guest job deadline expired; stopping VM"
+                finish_native deadline
                 exit 124
             fi
             say "[runner] no guest start/completion artifact; stopping VM after uncertain launch"
+            finish_native launch_uncertain
             exit "$rc"
         fi
         sleep 1
@@ -592,6 +621,7 @@ while [[ ! -f "$HOST_RUN_DIR/exit_code" ]]; do
     if [[ $SECONDS -ge $deadline ]]; then
         say "[runner] guest job exceeded ${CMD_TIMEOUT}s; stopping VM"
         KEEP_RUNNING=0
+        finish_native deadline
         exit 124
     fi
     sleep 1
@@ -600,9 +630,23 @@ rc="$(<"$HOST_RUN_DIR/exit_code")"
 if ! [[ "$rc" =~ ^[0-9]{1,3}$ ]] || [[ "$((10#$rc))" -gt 255 ]]; then
     say "[runner] invalid guest exit_code artifact: $rc"
     KEEP_RUNNING=0
+    finish_native launch_uncertain
     exit 2
 fi
 rc="$((10#$rc))"
+if [[ -n "$NATIVE_PROBE" ]]; then
+    if [[ $rc -gt 1 ]]; then
+        KEEP_RUNNING=0
+        finish_native launch_uncertain
+    else
+        native_disposition=failed
+        [[ $rc -ne 0 ]] || native_disposition=passed
+        if ! finish_native "$native_disposition"; then
+            KEEP_RUNNING=0
+            exit 125
+        fi
+    fi
+fi
 if [[ $rc -ne 0 ]]; then
     say "[runner] guest command failed (exit=$rc; see logs in $HOST_RUN_DIR)"
     exit "$rc"

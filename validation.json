@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "validated_on": "2026-12-02",
-  "skill_version": "0.9.0",
+  "skill_version": "0.10.0",
   "host": {
     "macos": "26.7.1",
     "build": "25G241",
@@ -13,9 +13,9 @@
   },
   "host_checks": {
     "command": "python3 tools/check.py",
-    "unit_tests_passed": 110,
+    "unit_tests_passed": 118,
     "unit_tests_failed": 0,
-    "shell_syntax": "Every shell helper checked individually",
+    "shell_syntax": "Every shell helper and shell fixture under assets checked individually",
     "python_syntax": "All Python helpers and the check tool",
     "skill_metadata": "Production and repo-internal skills passed skill-creator quick_validate.py",
     "cli_help": [
@@ -30,7 +30,9 @@
     "ghostvm_source_contracts_passed": 9,
     "changed_cli_help": [
       "guest_app_evidence.py (identity, baseline, diff)",
-      "ghostvm_safe_test.sh"
+      "ghostvm_safe_test.sh (--native-probe)",
+      "guest_native_probe.py (run, finish)",
+      "assets/native-probe/check-finder.sh"
     ]
   },
   "first_launch_evidence": {
@@ -39,6 +41,15 @@
     "verified": "The private baseline had mode 0600. After the applet exited, the RW artifacts contained one created, one content-changed and one removed relative path. The app fingerprint matched after quit; changing only a selected resource caused a nonzero identity check without a version change.",
     "cleanup": "The runner stopped the clone and restored its guard; the stopped clone was removed and the source remained suspended.",
     "limits": "Sampled one guest-local directory, not system-wide or transient writes. No interactive UI permission or third-party signing outcome was tested."
+  },
+  "native_probe_evidence": {
+    "prior_study": "One helper advertised ten tools before a real read timed out. The first-open dialog, OS Automation request, subsequent sender rejection and app-level cancellation were separate observations. A supported client returned real app data; a different CLI on PATH produced a configuration error. These observations motivated the fixture contract; they are not claims about Finder.",
+    "macos_26_7_2_25G332": "On fresh reverts of the same snapshot, guest Terminal supplied an actual TTY and returned Finder's running bundle ID. GhostTools received a positive disk count from Finder. The identical Apple Event under Terminal started; the console remained unlocked and the observed owners changed from none of the known agents to UserNotificationCenter. The 38-second host deadline stopped the clone and restored its guard despite --keep-running. The report preserved deadline vs running, not a diagnosis of which request owned the window.",
+    "readiness": "The shared console-session check and the existing stricter GhostTools/system-alert readiness checks passed in the macOS 26 guest after the completed shell read.",
+    "macos_27_2_26B123": "A fresh clone's guest Terminal had stdin and stdout attached to a TTY, and the Workspace fixture returned the running Finder bundle ID. The host recorded passed/native_read.",
+    "negative_control": "On macOS 27.2 a scripted service reply under GhostTools reported sender rejection while the workload exited zero. The runner exited one (failed/sender_rejected, workload_exit zero). A unique marker in stdout, stderr and the private error string was absent from every exported file. This was a fixture, not a live service rejection.",
+    "cleanup": "Both owned clones were stopped and removed after checking their configurations and all three per-VM helper defaults against the saved guards. Both original VMs remained suspended and their config hashes matched.",
+    "limits": "The native reads used Finder. Panel visibility is sampling, not sender attribution; the new probes did not grant consent, read screen contents, click or type into a target. Application-specific receipt categories are tested with fixtures."
   },
   "snapshot_selection": {
     "runtime": "GhostVM 2.11.0; macOS 26.7.2 (25G332) guest",

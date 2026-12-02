@@ -99,6 +99,8 @@ Error: Error Domain=NSPOSIXErrorDomain Code=54 "Connection reset by peer"
 
 Doctor, preparation, and safe runs retry a fixed read-only guest probe for up to 120 seconds by default. Cold login and GhostTools startup can exceed 30 seconds. Override the readiness budget with `GHOSTVM_READY_TIMEOUT=<seconds>`; this is separate from the guest job's `--timeout`.
 
+When guest exec works but a native operation stalls or returns only tool discovery, use a [launcher-specific native probe](native-probes.md). Do not increase the transport timeout to diagnose an unobserved permission or app decision.
+
 For a running owned clone:
 
 ```bash

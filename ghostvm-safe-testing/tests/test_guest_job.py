@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
@@ -11,7 +12,15 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts/ghostvm_safe_test.sh"
 
 class GuestJobTests(unittest.TestCase):
     def run_job(
-        self, result: str, *, mode: str = "complete", timeout: int = 5, launch_grace: int = 30
+        self,
+        result: str,
+        *,
+        mode: str = "complete",
+        timeout: int = 5,
+        launch_grace: int = 30,
+        native: str = "",
+        stop_reason: str | None = None,
+        observation: str | None = None,
     ):
         text = SCRIPT.read_text()
         start = text.index("# Keep the REST request short;")
@@ -22,6 +31,10 @@ class GuestJobTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            if observation is not None:
+                (root / "native_observation.json").write_text(
+                    json.dumps({"launcher": native, "status": observation})
+                )
             fake_exec = root / "ghostvm_exec.sh"
             fake_exec.write_text(
                 "#!/bin/bash\n"
@@ -57,6 +70,8 @@ class GuestJobTests(unittest.TestCase):
                     "CMD_TIMEOUT": str(timeout),
                     "FAKE_MODE": mode,
                     "FAKE_RESULT": result,
+                    "NATIVE_PROBE": native,
+                    "NATIVE_HELPER": str(SCRIPT.with_name("guest_native_probe.py")),
                 },
                 capture_output=True,
                 text=True,
@@ -65,6 +80,10 @@ class GuestJobTests(unittest.TestCase):
             launch_args = (root / "launch-args").read_text().splitlines()
             self.assertEqual(launch_args[2:4], ["--timeout", "10"])
             self.assertEqual((root / "launch-count").read_text(), "launch\n")
+            report = root / "native_result.json"
+            self.assertEqual(
+                json.loads(report.read_text())["runner"] if report.exists() else None, stop_reason
+            )
             return process
 
     def test_completion_artifact_propagates_guest_status(self) -> None:
@@ -103,3 +122,35 @@ class GuestJobTests(unittest.TestCase):
         process = self.run_job("0", mode="never", timeout=0)
         self.assertEqual(process.returncode, 124)
         self.assertIn("keep_running=0", process.stderr)
+
+    def test_native_pending_deadline_or_uncertain_submission_stops_without_replay(self) -> None:
+        for mode, result, timeout, reason, status in (
+            ("never", "0", 0, "deadline", 124),
+            ("launch-fail", "0", 5, "launch_uncertain", 17),
+            ("complete", "125", 5, "launch_uncertain", 125),
+        ):
+            with self.subTest(mode=mode):
+                proc = self.run_job(
+                    result,
+                    mode=mode,
+                    timeout=timeout,
+                    launch_grace=0,
+                    native="terminal",
+                    stop_reason=reason,
+                )
+                self.assertEqual(proc.returncode, status)
+                self.assertIn("keep_running=0", proc.stderr)
+
+    def test_completed_native_refusal_can_remain_available_for_inspection(self) -> None:
+        proc = self.run_job(
+            "1", native="terminal", observation="approval_denied", stop_reason="failed"
+        )
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("keep_running=1", proc.stderr)
+
+    def test_missing_native_completion_fails_closed(self) -> None:
+        proc = self.run_job(
+            "0", native="terminal", observation="running", stop_reason="launch_uncertain"
+        )
+        self.assertEqual(proc.returncode, 125)
+        self.assertIn("keep_running=0", proc.stderr)

@@ -40,7 +40,7 @@ The intervals are examples, **not readiness criteria**. Observe an application-s
 
 ## Qualify a Native Helper From the Intended Launcher
 
-A shell started by GhostTools and a command started by Terminal can produce different macOS Automation decisions. For a terminal workflow, launch a guest-local `.command` via `open -a Terminal`, write a bounded result to the guest workspace, and check the actual result there. A working stdio handshake does not establish a working Apple Event. Check for a first-open dialog and note which sender and receiver macOS names. If a signed service still declines the call after the OS grant, compare the same operation through the genuine client before attributing the failure to configuration or timeout.
+A shell started by GhostTools and a command started by Terminal can produce different macOS Automation decisions. Use the runner's [native probe](native-probes.md) rather than writing a second `.command`, polling by hand or retrying on timeout. A working stdio handshake does not establish a working Apple Event. If the service declines a call after OS consent, compare the same read through the supported client before attributing the failure to configuration or timeout.
 
 Separate app listing, target-app approval, Accessibility/Screen Recording and a real window read. A deliberate cancellation that returns a denial verifies the approval channel, not screen access. If a privacy settings sheet requires a person, record that boundary rather than counting it as a passed read.
 

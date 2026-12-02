@@ -39,6 +39,7 @@ Everything else exists to support that skill (scripts, assets, references).
    - Aim for about 60 lines: default commands, VM state boundaries, and links to conditional workflows.
    - Keep optional flags, troubleshooting, and rationale in `references/` or CLI help.
    - Keep [first-launch measurements](ghostvm-safe-testing/references/first-launch.md) independent of the target app and guest account. Verify identity drift and exported evidence with a fixture in an owned guest; do not include private baselines.
+   - For [native probes](ghostvm-safe-testing/references/native-probes.md), keep the host deadline, guest observation and workload receipt distinct. Exercise both real launchers; a panel owner is not permission attribution. Do not replay the workload to diagnose a stall.
    - Inventory holds current target selection facts only; keep detailed outcomes in `validation.json`, not inventory. Never store passwords.
 
 2. **Prefer scripts over brittle prompt instructions** when determinism matters

@@ -151,9 +151,7 @@ guest_capture() {
 
     def test_guest_ready_requires_unlocked_console_acknowledgement(self) -> None:
         text = GUEST_READY_SH.read_text()
-        self.assertIn("CGSessionCopyCurrentDictionary", text)
-        self.assertIn("ObjC.castRefToObject(ref)", text)
-        self.assertIn("CGSSessionScreenIsLocked", text)
+        self.assertIn("guest_console.js", text)
         start = text.index('if [[ "$gui_session_state" == "unlocked" ]]')
         end = text.index("\nfi", start) + len("\nfi")
         program = (

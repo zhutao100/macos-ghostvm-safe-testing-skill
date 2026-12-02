@@ -50,6 +50,7 @@ SKIP_PYTHON=0
 REQUIRE_PYTHON_LOCAL_NETWORK=0
 PYTHON_NETWORK_ONLY=0
 GUEST_PYTHON=""
+SCRIPT_DIR="$(cd -- "$(dirname "$0")" && pwd)"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -370,22 +371,11 @@ for scheme in http https; do
 done
 GUESTSH
         fi
+        # The guest zsh, not the host, runs the quoted command substitution.
+        # shellcheck disable=SC2016
+        printf 'gui_session_state="$(/usr/bin/osascript -l JavaScript -e %q session 2>/dev/null)" || gui_session_state="unknown"\n' "$(cat "$SCRIPT_DIR/guest_console.js")"
         cat <<'GUESTSH'
 
-gui_session_state="$(/usr/bin/osascript -l JavaScript -e '
-  function run() {
-    ObjC.import("CoreGraphics");
-    var ref = $.CGSessionCopyCurrentDictionary();
-    var session = ObjC.deepUnwrap(ObjC.castRefToObject(ref));
-    if (!session || !session.kCGSessionLoginDoneKey || !session.kCGSSessionOnConsoleKey) {
-      return "no-console-session";
-    }
-    var locked = session.CGSSessionScreenIsLocked;
-    if (locked === true || locked === 1) return "locked";
-    if (locked === undefined || locked === false || locked === 0) return "unlocked";
-    return "unknown-lock-state";
-  }
-' 2>/dev/null)" || gui_session_state="unknown"
 if [[ "$gui_session_state" == "unlocked" ]]; then
   echo "[OK] Console GUI session is logged in and unlocked"
 else

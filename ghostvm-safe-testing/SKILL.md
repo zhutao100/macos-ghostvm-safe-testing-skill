@@ -1,10 +1,10 @@
 ---
 name: ghostvm-safe-testing
-description: Run macOS tests in disposable GhostVM guests with vmctl, read-only inputs, and artifact export. Use for GhostVM, GhostTools, Xcode/XCTest, Python, GUI automation, and pinned-build first-launch or profile-change measurements.
+description: Run macOS tests in disposable GhostVM guests with vmctl, read-only inputs, and artifact export. Use for GhostTools, Xcode/XCTest, Python, GUI automation, first-launch measurements, and diagnosing native calls or consent prompts that differ between Terminal and the guest agent.
 license: MIT
 metadata:
   author: ghostvm-safe-testing-skill
-  version: "0.9.0"
+  version: "0.10.0"
   compatibility: Apple Silicon macOS host with GhostVM, a vmctl wrapper, Python 3, and a prepared guest running GhostTools.
 ---
 
@@ -39,6 +39,7 @@ scripts/ghostvm_safe_test.sh --bundle "$clone" --snapshot "$snapshot" \
 Use a stable input directory and a separate artifact directory. The runner reverts the clone, applies temporary guards, copies the RO input into guest-local storage, and exports logs and exit status to `$artifacts/ghostvm-runs/`. Inside `--cmd`, write selected results to `"$GHOSTVM_ARTIFACT_DIR"` (the run's `artifacts/` directory); do not assume a guest mount path.
 
 - Add `--keep-running` for follow-up commands. Use the printed socket, guest workspace, and restore command. [Continue and finish a session](references/remote-exec.md#continue-a-safe-test-session).
+- For a launcher-sensitive native call, add `--native-probe terminal` or `--native-probe ghosttools`. Use the [ready-to-run fixture and receipt contract](references/native-probes.md); read `native_result.json`, not just the command exit or the presence of a dialog.
 - To check readiness before a workload, start with `--keep-running --cmd ':'`, then run `scripts/ghostvm_guest_ready.sh --bundle "$clone"`. It checks CLT and functional Python. For XCTest, add `--xcode-ui-testing` and verify real UI interaction.
 - Use normal helper starts, not `vmctl start --headless`. Host `/health` is not guest readiness; require a completed guest result.
 

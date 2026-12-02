@@ -20,7 +20,8 @@ def main() -> int:
     argparse.ArgumentParser(description=__doc__).parse_args()
     log_dir = Path(tempfile.mkdtemp(prefix="ghostvm-skill-check-"))
     env = dict(os.environ, PYTHONPYCACHEPREFIX=str(log_dir / "bytecode"))
-    checks = [(p.name, ["bash", "-n", str(p)]) for p in sorted((SKILL / "scripts").glob("*.sh"))]
+    shells = [*sorted((SKILL / "scripts").glob("*.sh")), *sorted((SKILL / "assets").rglob("*.sh"))]
+    checks = [(p.name, ["bash", "-n", str(p)]) for p in shells]
     python_files = [*sorted((SKILL / "scripts").glob("*.py")), Path(__file__)]
     checks.append(("python-syntax", [sys.executable, "-m", "py_compile", *map(str, python_files)]))
     checks.append(

@@ -21,6 +21,8 @@ For in-place guest updates, follow [Guest OS Upgrades](ghostvm-safe-testing/refe
 
 For app first-launch tests, use the [build and profile evidence workflow](ghostvm-safe-testing/references/first-launch.md). Compare bundle members before opening, sample one guest profile through quit, and export selected results via `GHOSTVM_ARTIFACT_DIR`.
 
+For native calls, use [`--native-probe terminal` or `ghosttools`](ghostvm-safe-testing/references/native-probes.md). The bundled Finder fixture separates a native read from an Apple Event; `native_result.json` separates the host deadline, observed system panels and the actual call result.
+
 For explicitly authorized replacement of entire original VMs without backups, follow [Whole-VM Consolidation](ghostvm-safe-testing/references/guest-os-upgrades.md#whole-vm-consolidation). Inspect newer candidate sessions first, verify the canonical replacements, remove obsolete states, and keep known UI limitations distinct from OS/CLI success.
 
 ## Repo contents
