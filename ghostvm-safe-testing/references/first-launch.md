@@ -38,6 +38,12 @@ The intervals are examples, **not readiness criteria**. Observe an application-s
 
 `diff` returns counts of created, changed and removed entries relative to the **original** baseline. Use `diff "$baseline" --paths` for sorted relative path lists; review names guest-locally before exporting them. The comparison includes entry type/mode, regular-file bytes and symlink targets without following links. `.` represents the root directory. Samples are not an atomic filesystem trace: they miss transient writes between scans, mtime-only changes, xattrs and all writes outside the chosen root. Revert the clone and repeat if an incomplete scan or early launch invalidates the baseline.
 
+## Qualify a Native Helper From the Intended Launcher
+
+A shell started by GhostTools and a command started by Terminal can produce different macOS Automation decisions. For a terminal workflow, launch a guest-local `.command` via `open -a Terminal`, write a bounded result to the guest workspace, and check the actual result there. A working stdio handshake does not establish a working Apple Event. Check for a first-open dialog and note which sender and receiver macOS names. If a signed service still declines the call after the OS grant, compare the same operation through the genuine client before attributing the failure to configuration or timeout.
+
+Separate app listing, target-app approval, Accessibility/Screen Recording and a real window read. A deliberate cancellation that returns a denial verifies the approval channel, not screen access. If a privacy settings sheet requires a person, record that boundary rather than counting it as a passed read.
+
 ## Export Only What You Can Verify
 
 - `GHOSTVM_ARTIFACT_DIR` is a fresh RW subdirectory for the runner's `--cmd`, not a variable to assume in a later remote shell. The runner already exports stdout, stderr and sometimes a Git patch; do not print profile contents, credentials or full process environments. Use a small staged input rather than a home directory or working checkout.
