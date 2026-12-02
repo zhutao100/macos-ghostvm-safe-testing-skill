@@ -6,7 +6,7 @@ Read [Runtime Compatibility](runtime-compatibility.md#transport-checks) before d
 
 ## Continue a Safe-Test Session
 
-When the runner succeeds with `--keep-running`, take `socket`, `guest_workspace`, and the restore command from its output. Follow-up exec does not change to the copied project automatically:
+When the runner succeeds with `--keep-running`, take `socket`, `guest_workspace`, and the restore command from its output. Follow-up exec does not inherit the guest job's working directory or `GHOSTVM_ARTIFACT_DIR`:
 
 ```bash
 scripts/ghostvm_exec.sh --socket "$socket" --argv /bin/zsh -lc \
@@ -14,9 +14,10 @@ scripts/ghostvm_exec.sh --socket "$socket" --argv /bin/zsh -lc \
 ```
 
 - Keep the source on the RO share and build in the guest workspace. Copy only requested output from the guest to the RW share.
+- Do not rerun the reverting safe-test command to continue a first launch. Prefer a single staged guest script for long dependent steps. If a long follow-up must be detached, give it its own new job directory, have it publish a start marker before work and atomically rename a numeric exit-status file at completion. Poll that job's files with a deadline; the original runner's `exit_code`, a background PID, a partial output file or a transport timeout is not the follow-up's result. Do not resend an uncertain launch.
 - Host edits do not update the guest copy. Prefer a fresh safe-test run after restoration. For a new file on a kept-running share, use a new filename and verify its SHA-256 in the guest; replacing a previously opened filename can leave a stale view.
 - If the host tree has mutable caches (`.build`, `.artifacts`, `DerivedData`), stage a stable copy outside the tree and exclude them before the safe run.
-- On completion, run the printed `ghostvm_automation_guard.py restore --state ... --stop-vm` command before reporting or removing the owned clone. Without `--keep-running` the runner restores automatically. An unconfirmed launch or job deadline stops the guest and restores the guard even with `--keep-running`.
+- A completed job with a nonzero exit can also leave the clone running for inspection. Check the runner's final disposition and the exported `exit_code`, not just the transport response. Run the printed `ghostvm_automation_guard.py restore --state ... --stop-vm` before removing that clone. Without `--keep-running` the runner restores automatically; an unconfirmed launch or job deadline forces cleanup even with `--keep-running`.
 
 To reuse the VM after edits, set `guest_ro` from `ro=` in the exported `stdout.log` and refresh only the printed guest workspace:
 

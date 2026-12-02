@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "validated_on": "2026-11-27",
-  "skill_version": "0.8.0",
+  "validated_on": "2026-12-02",
+  "skill_version": "0.9.0",
   "host": {
     "macos": "26.7.1",
     "build": "25G241",
@@ -13,7 +13,7 @@
   },
   "host_checks": {
     "command": "python3 tools/check.py",
-    "unit_tests_passed": 107,
+    "unit_tests_passed": 110,
     "unit_tests_failed": 0,
     "shell_syntax": "Every shell helper checked individually",
     "python_syntax": "All Python helpers and the check tool",
@@ -29,14 +29,16 @@
     "boundary": "Mocked host tests do not certify guest Apple frameworks",
     "ghostvm_source_contracts_passed": 9,
     "changed_cli_help": [
-      "ghostvm_guest_os_check.py",
-      "ghostvm_guest_ready.sh",
-      "ghostvm_clone_snapshot.sh",
-      "ghostvm_safe_test.sh",
-      "ghostvm_vms.py",
-      "ghostvm_guest_privacy_seed.py",
-      "verify_against_ghostvm_repo.py"
+      "guest_app_evidence.py (identity, baseline, diff)",
+      "ghostvm_safe_test.sh"
     ]
+  },
+  "first_launch_evidence": {
+    "prior_observation": "Two populated profiles on macOS 26.7.2 and 27.2 showed no changes at three seconds, then thousands of paths changed. One snapshot contained a different app build; both updaters replaced the app by quit. These observations predate the reusable helper.",
+    "helper_fixture": "Apple Silicon macOS 26.7.2 (25G332), Python 3.14.9, disposable snapshot clone. The guest matched a host-staged bundle fingerprint, then built and launched a fixture applet with Launch Services.",
+    "verified": "The private baseline had mode 0600. After the applet exited, the RW artifacts contained one created, one content-changed and one removed relative path. The app fingerprint matched after quit; changing only a selected resource caused a nonzero identity check without a version change.",
+    "cleanup": "The runner stopped the clone and restored its guard; the stopped clone was removed and the source remained suspended.",
+    "limits": "Sampled one guest-local directory, not system-wide or transient writes. No interactive UI permission or third-party signing outcome was tested."
   },
   "snapshot_selection": {
     "runtime": "GhostVM 2.11.0; macOS 26.7.2 (25G332) guest",

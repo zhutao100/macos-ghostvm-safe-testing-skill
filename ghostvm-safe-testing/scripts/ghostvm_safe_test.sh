@@ -28,6 +28,7 @@ Workflow:
 
 Outputs:
   <rw>/ghostvm-runs/<Name>/<run-id>/
+  Inside --cmd, write selected results to "$GHOSTVM_ARTIFACT_DIR" (that run's artifacts/).
 
 Notes:
   - `vmctl remote exec` requires an absolute executable path. This script uses /bin/zsh -lc ...
@@ -536,6 +537,8 @@ cd "\$INPUT_DIR"
 /usr/bin/sw_vers >"\$RUN_DIR/sw_vers.txt" 2>&1 || true
 
 # Run user command.
+export GHOSTVM_ARTIFACT_DIR="\$RUN_DIR/artifacts"
+mkdir -p "\$GHOSTVM_ARTIFACT_DIR"
 set +e
 /bin/zsh -lc "\$CMD"
 EXIT_CODE=\$?

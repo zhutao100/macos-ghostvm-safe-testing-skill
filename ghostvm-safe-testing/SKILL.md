@@ -1,10 +1,10 @@
 ---
 name: ghostvm-safe-testing
-description: Run macOS tests in disposable GhostVM guests with vmctl, snapshot reverts, read-only host inputs, and artifact export. Use for GhostVM, GhostTools, macOS VM sandboxing, and guest Xcode/XCTest, Python, or GUI automation.
+description: Run macOS tests in disposable GhostVM guests with vmctl, read-only inputs, and artifact export. Use for GhostVM, GhostTools, Xcode/XCTest, Python, GUI automation, and pinned-build first-launch or profile-change measurements.
 license: MIT
 metadata:
   author: ghostvm-safe-testing-skill
-  version: "0.8.0"
+  version: "0.9.0"
   compatibility: Apple Silicon macOS host with GhostVM, a vmctl wrapper, Python 3, and a prepared guest running GhostTools.
 ---
 
@@ -36,7 +36,7 @@ scripts/ghostvm_safe_test.sh --bundle "$clone" --snapshot "$snapshot" \
   --ro "$input" --rw "$artifacts" --cmd 'swift test'
 ```
 
-Use a stable input directory and a separate artifact directory. The runner reverts the clone, applies temporary guards, copies the RO input into guest-local storage, runs the job, and exports logs and exit status to `$artifacts/ghostvm-runs/`. Copy additional results to the RW share from inside the guest.
+Use a stable input directory and a separate artifact directory. The runner reverts the clone, applies temporary guards, copies the RO input into guest-local storage, and exports logs and exit status to `$artifacts/ghostvm-runs/`. Inside `--cmd`, write selected results to `"$GHOSTVM_ARTIFACT_DIR"` (the run's `artifacts/` directory); do not assume a guest mount path.
 
 - Add `--keep-running` for follow-up commands. Use the printed socket, guest workspace, and restore command. [Continue and finish a session](references/remote-exec.md#continue-a-safe-test-session).
 - To check readiness before a workload, start with `--keep-running --cmd ':'`, then run `scripts/ghostvm_guest_ready.sh --bundle "$clone"`. It checks CLT and functional Python. For XCTest, add `--xcode-ui-testing` and verify real UI interaction.
@@ -46,6 +46,7 @@ Use a stable input directory and a separate artifact directory. The runner rever
 
 | Task | Reference |
 |---|---|
+| Verify an app build, measure first-launch profile changes, or export reusable assets | [First-launch evidence](references/first-launch.md) |
 | Provision a guest or verify a specific toolchain | [Developer Readiness](references/macos-dev-testing-ready.md) |
 | Prepare a snapshot, run UI automation, or verify a network launcher | [Automation Gating](references/headless-automation-gating.md) |
 | Tune a disposable guest or inspect temporary host guards | [Automation Tuning](references/automation-tuning.md) |

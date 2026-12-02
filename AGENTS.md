@@ -38,6 +38,7 @@ Everything else exists to support that skill (scripts, assets, references).
 1. **Keep `SKILL.md` focused**
    - Aim for about 60 lines: default commands, VM state boundaries, and links to conditional workflows.
    - Keep optional flags, troubleshooting, and rationale in `references/` or CLI help.
+   - Keep [first-launch measurements](ghostvm-safe-testing/references/first-launch.md) independent of the target app and guest account. Verify identity drift and exported evidence with a fixture in an owned guest; do not include private baselines.
    - Inventory holds current target selection facts only; keep detailed outcomes in `validation.json`, not inventory. Never store passwords.
 
 2. **Prefer scripts over brittle prompt instructions** when determinism matters
