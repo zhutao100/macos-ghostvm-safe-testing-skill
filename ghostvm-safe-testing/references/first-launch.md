@@ -24,6 +24,8 @@ Stop on mismatch. The snapshot's contents need not match its name, its source VM
 
 The helper does not start or stop apps. In the same guest script, verify the app is not running and establish first-use state before taking the baseline. Set `profile` to the specific directory at issue; an initially missing directory is valid. Keep logs and baseline state outside it. `baseline` creates a mode-0600 file in guest-local temporary storage and prints only its filename.
 
+Keep the observer out of the measured profile. Even a companion CLI's `--version` can create dispatch aliases and locks before printing. Prefer the on-disk package identity; if the executable must report its version, use a disposable profile **before** taking the baseline. An app parked at a first-open confirmation is a useful negative control: a zero delta there is not a completed first launch.
+
 ```bash
 baseline=$(python3 ./guest_app_evidence.py baseline "$profile")
 trap 'rm -f -- "$baseline"' EXIT
